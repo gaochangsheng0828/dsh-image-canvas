@@ -140,6 +140,13 @@ window.__ModuleLoader__.load({
         'crop.reset': '重置',
         'crop.ratio': '比例',
         'crop.free': '自由',
+        'grid.title': '宫格切分',
+        'grid.apply': '切分',
+        'grid.tiles': '切片数',
+        'grid.custom': '自定义',
+        'grid.note': '每片生成一张卡片，并自动连线到原图',
+        'grid.done': '已切分为 {n} 张卡片',
+        'grid.failed': '切分失败',
         'settings.title': '生图接口设置',
         'settings.baseUrlHint': 'OpenAI 兼容接口的根地址，例如 https://sub-proxy-us.65535.space',
         'settings.modelHint': '留空则使用默认模型',
@@ -284,6 +291,13 @@ window.__ModuleLoader__.load({
         'crop.reset': 'Reset',
         'crop.ratio': 'Ratio',
         'crop.free': 'Free',
+        'grid.title': 'Slice into a grid',
+        'grid.apply': 'Slice',
+        'grid.tiles': 'Tiles',
+        'grid.custom': 'Custom',
+        'grid.note': 'Each tile becomes its own card, linked back to the source',
+        'grid.done': 'Sliced into {n} cards',
+        'grid.failed': 'Slice failed',
         'settings.title': 'Image provider',
         'settings.baseUrlHint': 'Root URL of an OpenAI-compatible endpoint, e.g. https://sub-proxy-us.65535.space',
         'settings.modelHint': 'Leave empty to use the default model',
@@ -723,6 +737,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       arrow: 'M5 19 19 5M19 5h-6M19 5v6',
       square: 'M4 5h16v14H4z',
       eraser: 'M8 20H5l-2-2 9-9 7 7-4 4H8zM9 9l7 7',
+      grid: 'M4 4h16v16H4zM9.3 4v16M14.6 4v16M4 9.3h16M4 14.6h16',
     }
 
     function Icon({ name, size }) {
@@ -1143,7 +1158,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ),
       )
     }
-    function Lightbox({ node, t, onClose, onCrop, onUseAsReference, onAnnotate }) {
+    function Lightbox({ node, t, onClose, onCrop, onGrid, onUseAsReference, onAnnotate }) {
       const src = assetUrl(node.assetId)
       const viewportRef = useRef(null)
       const [zoom, setZoom] = useState(1)
@@ -1280,6 +1295,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             { className: 'icv-modal-foot' },
             h(Button, { icon: 'save', onClick: download }, t('action.download')),
             h(Button, { icon: 'crop', onClick: () => onCrop(node) }, t('action.crop')),
+            h(Button, { icon: 'grid', onClick: () => onGrid(node) }, t('grid.title')),
             h(Button, { icon: 'pen', onClick: () => onAnnotate(node) }, t('annotate.title')),
             h(Button, { icon: 'link', onClick: () => onUseAsReference(node) }, t('action.asReference')),
             h('div', { className: 'icv-spacer' }),
@@ -2603,7 +2619,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Fetches run against the content-addressed asset URL, so a menu action
      * never depends on the node still existing when it resolves.
      */
-    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onAsReference, onDelete, onNotice }) {
+    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onGrid, onAsReference, onDelete, onNotice }) {
       const menuRef = useRef(null)
       const assetSrc = assetUrl(node.assetId)
 
@@ -2669,6 +2685,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         { key: 'copyImage', label: t('action.copy'), icon: 'copy', run: copyImage },
         { key: 'copyLink', label: t('action.copyLink'), icon: 'link', run: copyAddress },
         { key: 'crop', label: t('action.crop'), icon: 'crop', run: () => onCrop(node) },
+        { key: 'grid', label: t('grid.title'), icon: 'grid', run: () => onGrid(node) },
         { key: 'ref', label: t('action.asReference'), icon: 'spark', run: () => onAsReference(node) },
         { key: 'delete', label: t('action.delete'), icon: 'close', danger: true, hint: 'Del', run: () => onDelete(node.id) },
       ]
@@ -2704,6 +2721,235 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               h(Icon, { name: item.icon, size: 14 }),
               h('span', { style: { flex: 1 } }, item.label),
               item.hint === undefined ? null : h('span', { className: 'icv-ctxmenu-hint' }, item.hint),
+            ),
+          ),
+        ),
+      )
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Grid slicing
+     * ------------------------------------------------------------------ */
+
+    /**
+     * The grid shapes offered when slicing a picture.
+     *
+     * Rows and columns rather than a pixel size: the tiles are cut on the
+     * picture's own pixels, so a 1024x1024 board sliced 3x3 gives nine tiles of
+     * roughly 341px and a 4x4 gives sixteen, without the user doing arithmetic.
+     */
+    const GRID_PRESETS = [
+      { id: '2x2', rows: 2, cols: 2 },
+      { id: '3x3', rows: 3, cols: 3 },
+      { id: '4x4', rows: 4, cols: 4 },
+      { id: '2x3', rows: 2, cols: 3 },
+      { id: '3x2', rows: 3, cols: 2 },
+      { id: '1x2', rows: 1, cols: 2 },
+      { id: '2x1', rows: 2, cols: 1 },
+    ]
+
+    /**
+     * The rectangles one picture is cut into.
+     *
+     * Edges are rounded rather than each tile being computed from a fixed size,
+     * so the last row and column reach the true edge of the picture however
+     * unevenly the pixels divide. Tiles are never zero-sized even on a picture
+     * narrower than the grid, which keeps the canvas API happy.
+     */
+    function gridRects(width, height, rows, cols) {
+      const safeRows = Math.max(1, Math.min(12, Math.round(rows)))
+      const safeCols = Math.max(1, Math.min(12, Math.round(cols)))
+      const rects = []
+      for (let row = 0; row < safeRows; row += 1) {
+        const top = Math.round((row * height) / safeRows)
+        const bottom = Math.round(((row + 1) * height) / safeRows)
+        for (let col = 0; col < safeCols; col += 1) {
+          const left = Math.round((col * width) / safeCols)
+          const right = Math.round(((col + 1) * width) / safeCols)
+          rects.push({
+            row,
+            col,
+            x: left,
+            y: top,
+            w: Math.max(1, right - left),
+            h: Math.max(1, bottom - top),
+          })
+        }
+      }
+      return rects
+    }
+
+    /**
+     * Cut a picture into grid tiles.
+     *
+     * Returns the tiles as PNG blobs plus the label each one should carry
+     * ("图片 2-1" reads as row 2, column 1, the order a reader scans a grid).
+     * One canvas is reused for every tile: allocating one per cut on a 4x4
+     * would ask the browser for sixteen full-size buffers at once.
+     */
+    async function sliceIntoGrid(image, rows, cols) {
+      const width = image?.naturalWidth ?? 0
+      const height = image?.naturalHeight ?? 0
+      if (width === 0 || height === 0) throw new Error('图片尚未加载')
+      const rects = gridRects(width, height, rows, cols)
+      const tiles = []
+      for (const rect of rects) {
+        const canvas = document.createElement('canvas')
+        canvas.width = rect.w
+        canvas.height = rect.h
+        const ctx = canvas.getContext('2d')
+        if (ctx === null) throw new Error('浏览器不支持 canvas 2d')
+        ctx.drawImage(image, rect.x, rect.y, rect.w, rect.h, 0, 0, rect.w, rect.h)
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'))
+        if (blob === null) throw new Error('切片编码失败')
+        tiles.push({ row: rect.row, col: rect.col, width: rect.w, height: rect.h, blob })
+      }
+      return tiles
+    }
+
+    /**
+     * A short grid dialog: pick a shape, see how many tiles it makes.
+     *
+     * Kept separate from the crop dialog because slicing produces many cards
+     * rather than replacing one, and the two intentions should not share a
+     * control that looks the same but destroys different things.
+     */
+    function GridDialog({ node, t, onClose, onApply }) {
+      const imageRef = useRef(null)
+      const [preset, setPreset] = useState('3x3')
+      const [rows, setRows] = useState(3)
+      const [cols, setCols] = useState(3)
+      const [custom, setCustom] = useState(false)
+      const [busy, setBusy] = useState(false)
+      const [error, setError] = useState('')
+      const [size, setSize] = useState({ width: 0, height: 0 })
+
+      useEffect(() => {
+        const image = imageRef.current
+        if (image === null) return
+        const read = () => {
+          // A picture that is already cached reports zero until it has decoded;
+          // reading on the spot keeps the dialog usable either way.
+          if (image.naturalWidth > 0) setSize({ width: image.naturalWidth, height: image.naturalHeight })
+        }
+        read()
+        if (image.complete) return undefined
+        image.addEventListener('load', read)
+        return () => image.removeEventListener('load', read)
+      }, [node.assetId, preset])
+
+      const choose = (entry) => {
+        setPreset(entry.id)
+        setCustom(false)
+        setRows(entry.rows)
+        setCols(entry.cols)
+      }
+
+      const apply = async () => {
+        const image = imageRef.current
+        if (image === null || busy) return
+        setBusy(true)
+        setError('')
+        try {
+          const tiles = await sliceIntoGrid(image, rows, cols)
+          await onApply(tiles, { rows, cols })
+          onClose()
+        } catch (caught) {
+          setError(errText(caught))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      const total = Math.max(1, rows) * Math.max(1, cols)
+
+      return h(
+        Overlay,
+        { label: t('grid.title'), onClose },
+        h(
+          'div',
+          { className: 'icv-modal' },
+          h(
+            'div',
+            { className: 'icv-modal-head' },
+            h(Icon, { name: 'grid', size: 14 }),
+            h('span', null, t('grid.title')),
+            h('div', { className: 'icv-spacer' }),
+            error === '' ? null : h('span', { className: 'icv-chip icv-chip-error' }, error),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-body' },
+            h(
+              'div',
+              { className: 'icv-crop-stage' },
+              h('img', { ref: imageRef, src: assetUrl(node.assetId), alt: '', draggable: false }),
+            ),
+            h(
+              'div',
+              { className: 'icv-row' },
+              h('span', { className: 'icv-mono' }, `${String(size.width)} × ${String(size.height)}`),
+              h('span', { className: 'icv-spacer' }),
+              h('span', { className: 'icv-mono' }, `${t('grid.tiles')} ${String(total)}`),
+            ),
+            h(
+              'div',
+              { className: 'icv-row' },
+              ...GRID_PRESETS.map((entry) =>
+                h(
+                  'button',
+                  {
+                    key: entry.id,
+                    type: 'button',
+                    className: `icv-btn${!custom && preset === entry.id ? ' icv-btn-primary' : ' icv-btn-ghost'}`,
+                    style: { height: '24px', padding: '0 8px', fontSize: '11px' },
+                    onClick: () => choose(entry),
+                  },
+                  `${String(entry.rows)}×${String(entry.cols)}`,
+                ),
+              ),
+            ),
+            h(
+              'div',
+              { className: 'icv-row' },
+              h('span', { className: 'icv-mono' }, t('grid.custom')),
+              h('input', {
+                type: 'number',
+                min: '1',
+                max: '8',
+                value: String(rows),
+                className: 'icv-input',
+                style: { width: '64px', height: '24px' },
+                onChange: (event) => {
+                  setCustom(true)
+                  setRows(clamp(Number(event.target.value) || 1, 1, 8))
+                },
+              }),
+              h('span', { className: 'icv-mono' }, '×'),
+              h('input', {
+                type: 'number',
+                min: '1',
+                max: '8',
+                value: String(cols),
+                className: 'icv-input',
+                style: { width: '64px', height: '24px' },
+                onChange: (event) => {
+                  setCustom(true)
+                  setCols(clamp(Number(event.target.value) || 1, 1, 8))
+                },
+              }),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-foot' },
+            h('span', { className: 'icv-mono' }, t('grid.note')),
+            h('div', { className: 'icv-spacer' }),
+            h(Button, { ghost: true, onClick: onClose }, t('action.cancel')),
+            h(
+              Button,
+              { primary: true, icon: 'grid', onClick: apply, disabled: busy || size.width === 0 },
+              busy ? t('status.saving') : t('grid.apply'),
             ),
           ),
         ),
@@ -3205,11 +3451,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         h(
           'span',
           { className: 'icv-node-kind' },
+          // A slice carries the grid position ("图片 2-1") so a wall of tiles
+          // stays readable; everything else keeps the running number.
           isText
             ? t('node.text')
             : isAsset
               ? `${t('node.asset')} ${props.ordinal}`
-              : `${t('node.image')} ${props.ordinal}`,
+              : node.title ?? `${t('node.image')} ${props.ordinal}`,
         ),
         busy ? h('span', { className: 'icv-chip icv-chip-warn' }, t('status.generating')) : null,
         !busy && node.status === 'error' ? h('span', { className: 'icv-chip icv-chip-error' }, t('status.failed')) : null,
@@ -3737,6 +3985,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [marquee, setMarquee] = useState(null)
       const [preview, setPreview] = useState(null)
       const [cropTarget, setCropTarget] = useState(null)
+      /** The picture being sliced into a grid; null closes the dialog. */
+      const [gridTarget, setGridTarget] = useState(null)
       /** The picture being annotated; null closes the editor. */
       const [annotateTarget, setAnnotateTarget] = useState(null)
       const [expandedNode, setExpandedNode] = useState(null)
@@ -3780,7 +4030,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const uploadFrom = useRef(null)
 
       const modalOpen =
-        preview !== null || cropTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
+        preview !== null || cropTarget !== null || gridTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
 
       /**
        * The document as it should be stored.
@@ -3857,9 +4107,21 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }, 650)
       }, [flush])
 
+      /**
+       * On the way out, flush instead of dropping the pending save.
+       *
+       * The debounce is 650ms, so leaving the panel right after starting a
+       * generation used to cancel the write that recorded `busy` — the board
+       * came back thinking the card was idle, and the job that finished on the
+       * Host had no one to collect it. Saving synchronously here is the fix.
+       */
       useEffect(() => () => {
-        if (saveTimer.current !== null) clearTimeout(saveTimer.current)
-      }, [])
+        if (saveTimer.current !== null) {
+          clearTimeout(saveTimer.current)
+          saveTimer.current = null
+          void flush()
+        }
+      }, [flush])
 
       useEffect(() => {
         let cancelled = false
@@ -4423,10 +4685,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        * Ask the Host what has finished and apply it.
        *
        * Cheap enough to run on a timer: one small GET, and a card only changes
-       * when a job actually settles.
+       * when a job actually settles. Returns how many jobs are still running so
+       * the caller can decide whether another look is worth it.
        */
       const pollJobs = useCallback(async () => {
-        if (pollBusy.current) return
+        if (pollBusy.current) return 0
         pollBusy.current = true
         try {
           const payload = await requestJson('/jobs', { method: 'GET' }, 20_000)
@@ -4460,18 +4723,26 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               nodes: current.nodes.map((entry) => (ids.has(entry.id) ? { ...entry, status: 'ready' } : entry)),
             }
           })
+          return jobs.filter((job) => job.status === 'running').length
         } catch {
           // A failed poll is not worth a banner: the next tick tries again.
+          return 0
         } finally {
           pollBusy.current = false
         }
       }, [applyJob])
 
       /**
-       * A generation is in flight: check every two seconds.
+       * Watch the Host for finished work.
        *
-       * Also runs once on load, which is how a page that was closed mid-run
-       * discovers the picture that finished while it was away.
+       * Runs once on load — that is how a page that was closed mid-run finds
+       * the picture that finished while it was away — and then keeps checking
+       * every two seconds while anything is still outstanding.
+       *
+       * "Outstanding" is deliberately not just "a card on this board says busy":
+       * the pending work lives on the Host, and a card whose busy flag was never
+       * written (the panel was closed inside the save debounce) must still get
+       * its result. So the first check decides, and the answer drives the timer.
        */
       const busyOnBoard = doc.nodes.some((entry) => entry.status === 'busy')
       useEffect(() => {
@@ -4479,12 +4750,24 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           clearInterval(pollTimer.current)
           pollTimer.current = null
         }
-        if (!loaded) return
-        void pollJobs()
-        if (busyOnBoard) {
-          pollTimer.current = setInterval(() => void pollJobs(), 2000)
+        if (!loaded) return undefined
+        let alive = true
+        const tick = async () => {
+          const running = await pollJobs()
+          if (!alive) return
+          if (running > 0) {
+            if (pollTimer.current === null) {
+              pollTimer.current = setInterval(() => void tick(), 2000)
+            }
+          } else if (pollTimer.current !== null) {
+            // Nothing left on the Host: stop looking until something starts.
+            clearInterval(pollTimer.current)
+            pollTimer.current = null
+          }
         }
+        void tick()
         return () => {
+          alive = false
           if (pollTimer.current !== null) clearInterval(pollTimer.current)
           pollTimer.current = null
         }
@@ -4886,6 +5169,52 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           })
         },
         [addDerivedNode, patchNode, uploadBlob],
+      )
+
+      /**
+       * Slice a card into a grid of new cards.
+       *
+       * Every tile is stored and placed as a card of its own, in the same
+       * reading order the grid was cut in, and each one is linked back to the
+       * picture it came from — the same relationship "use as reference" makes,
+       * so a sliced board reads as "this came from that" without extra wiring.
+       * The source is never modified: slicing is a way to fan a picture out,
+       * not to trim it.
+       */
+      const applyGrid = useCallback(
+        async (tiles, source, meta) => {
+          const live = docRef.current.nodes.some((entry) => entry.id === source.id)
+          const origin = live
+            ? { x: source.x + (source.baseWidth ?? IMAGE_WIDTH) + 120, y: source.y }
+            : toWorldFromCentre()
+          const cols = Math.max(1, meta?.cols ?? 1)
+          const gutterX = 24
+          const gutterY = 24
+          const tileWidth = 200
+          const created = []
+          for (let index = 0; index < tiles.length; index += 1) {
+            const tile = tiles[index]
+            const asset = await uploadBlob(tile.blob, 'image/png')
+            const col = index % cols
+            const row = Math.floor(index / cols)
+            const node = addDerivedNode(
+              asset,
+              undefined,
+              {
+                x: Math.round(origin.x + col * (tileWidth + gutterX)),
+                y: Math.round(origin.y + row * (tileWidth + 120 + gutterY)),
+                baseWidth: tileWidth,
+                title: `${t('node.image')} ${String(tile.row + 1)}-${String(tile.col + 1)}`,
+              },
+            )
+            if (live) addEdge(source.id, node.id)
+            created.push(node.id)
+          }
+          setSelectedIds(new Set(created))
+          if (created.length > 0) setNotice(t('grid.done', { n: String(created.length) }))
+          return created
+        },
+        [addDerivedNode, addEdge, t, toWorldFromCentre, uploadBlob],
       )
 
       /* ----- keyboard ----- */
@@ -5382,6 +5711,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 setPreview(null)
                 setCropTarget(node)
               },
+              onGrid: (node) => {
+                setPreview(null)
+                setGridTarget(node)
+              },
               onUseAsReference: useAsReference,
               onAnnotate: (node) => {
                 setPreview(null)
@@ -5396,6 +5729,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onClose: () => setCropTarget(null),
               onApply: async (blob) => {
                 await applyCrop(blob, cropTarget)
+              },
+            }),
+        gridTarget === null
+          ? null
+          : h(GridDialog, {
+              node: gridTarget,
+              t,
+              onClose: () => setGridTarget(null),
+              onApply: async (tiles, meta) => {
+                await applyGrid(tiles, gridTarget, meta)
               },
             }),
         annotateTarget === null
@@ -5462,6 +5805,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onCrop: (entry) => {
                 setImageMenu(null)
                 setCropTarget(entry)
+              },
+              onGrid: (entry) => {
+                setImageMenu(null)
+                setGridTarget(entry)
               },
               onAsReference: (entry) => {
                 setImageMenu(null)

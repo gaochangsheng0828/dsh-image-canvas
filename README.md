@@ -44,6 +44,12 @@ board in the main column.
   optional ratio presets (1:1, 4:3, 16:9, 9:16 and others). Applying it replaces
   the node's image; the previous version stays in the node's history and the
   arrows step back through it.
+- **Slice into a grid.** Right-click a picture (or use the preview's **Grid**
+  button) and pick a shape — 2×2, 3×3, 4×4, 2×3 and so on, or type your own rows
+  and columns. Each tile is cut on the picture's own pixels and becomes its own
+  card, labelled with its position (`图片 2-1`), placed in the same reading order
+  and linked back to the source. The source is never modified: slicing fans a
+  picture out, it does not trim it.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
   plus six colours, a thickness slider, undo and clear. Clicking the picture
@@ -104,6 +110,11 @@ never applied twice.
 While a generation is running the board polls every two seconds. A card that is
 marked busy with no job behind it — what a lost page used to leave behind — is
 cleared instead of spinning forever.
+
+Leaving the panel also flushes any pending save first: the debounce used to drop
+the write that recorded "this card is busy", so the returning board thought the
+card was idle and never looked for the finished picture. A board now asks the
+Host as soon as it loads, whether or not any card says busy.
 
 ## Limits
 
