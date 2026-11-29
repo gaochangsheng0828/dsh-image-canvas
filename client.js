@@ -116,7 +116,6 @@ window.__ModuleLoader__.load({
         'preview.zoomIn': '放大',
         'preview.zoomOut': '缩小',
         'preview.reset': '复位',
-        'history.label': '生成历史',
       'theme.toDark': '切换到暗色',
         'annotate.title': '标注',
         'annotate.pen': '画笔',
@@ -132,9 +131,6 @@ window.__ModuleLoader__.load({
         'annotate.done': '完成',
         'annotate.hint': '在图上拖动即可标注，点对号生成新图（原图不变）',
       'theme.toLight': '切换到亮色',
-        'history.empty': '还没有生成记录',
-        'history.current': '当前',
-        'history.remove': '从历史移除',
         'crop.size': '输出尺寸',
         'crop.apply': '应用裁切',
         'crop.reset': '重置',
@@ -147,6 +143,13 @@ window.__ModuleLoader__.load({
         'grid.note': '每片生成一张卡片，并自动连线到原图',
         'grid.done': '已切分为 {n} 张卡片',
         'grid.failed': '切分失败',
+        'upscale.title': '高清放大',
+        'upscale.confirm': '将消耗约 ¥0.38，是否执行？',
+        'upscale.output': '输出尺寸',
+        'upscale.note': '会新建一个节点并自动连接到原图，原图不变',
+        'upscale.apply': '执行',
+        'upscale.running': '正在放大',
+        'upscale.noImage': '这张卡片还没有图片',
         'settings.title': '生图接口设置',
         'settings.baseUrlHint': 'OpenAI 兼容接口的根地址，例如 https://sub-proxy-us.65535.space',
         'settings.modelHint': '留空则使用默认模型',
@@ -267,7 +270,6 @@ window.__ModuleLoader__.load({
         'preview.zoomIn': 'Zoom in',
         'preview.zoomOut': 'Zoom out',
         'preview.reset': 'Reset',
-        'history.label': 'History',
       'theme.toDark': 'Switch to dark',
         'annotate.title': 'Annotate',
         'annotate.pen': 'Pen',
@@ -283,9 +285,6 @@ window.__ModuleLoader__.load({
         'annotate.done': 'Done',
         'annotate.hint': 'Drag on the picture to annotate, then press Done to bake a copy',
       'theme.toLight': 'Switch to light',
-        'history.empty': 'Nothing generated yet',
-        'history.current': 'Current',
-        'history.remove': 'Remove from history',
         'crop.size': 'Output size',
         'crop.apply': 'Apply crop',
         'crop.reset': 'Reset',
@@ -298,6 +297,13 @@ window.__ModuleLoader__.load({
         'grid.note': 'Each tile becomes its own card, linked back to the source',
         'grid.done': 'Sliced into {n} cards',
         'grid.failed': 'Slice failed',
+        'upscale.title': 'Upscale',
+        'upscale.confirm': 'This will cost about ¥0.38. Continue?',
+        'upscale.output': 'Output size',
+        'upscale.note': 'Creates a new card linked to this one; the original is untouched',
+        'upscale.apply': 'Upscale',
+        'upscale.running': 'Upscaling',
+        'upscale.noImage': 'This card has no picture yet',
         'settings.title': 'Image provider',
         'settings.baseUrlHint': 'Root URL of an OpenAI-compatible endpoint, e.g. https://sub-proxy-us.65535.space',
         'settings.modelHint': 'Leave empty to use the default model',
@@ -370,6 +376,33 @@ window.__ModuleLoader__.load({
       const [w, hgt] = RATIO_BASE[ratio]
       return { ratio, resolution: width > w * 1.5 || height > hgt * 1.5 ? '2K' : '1K' }
     }
+
+    /** Longest edge allowed for an upscaled picture. */
+    const UPSCALE_LONG_EDGE = 1360
+
+    /**
+     * The output size for an upscale, keeping the source's aspect ratio.
+     *
+     * The longest edge is pinned to UPSCALE_LONG_EDGE and the other side follows
+     * the source's own proportion, so a tall picture stays tall and a wide one
+     * stays wide instead of being forced into one of the preset ratios. Both
+     * sides are rounded to even numbers, which encoders prefer.
+     */
+    function upscaleSize(width, height) {
+      const w = Number.isFinite(width) && width > 0 ? width : 0
+      const h = Number.isFinite(height) && height > 0 ? height : 0
+      if (w === 0 || h === 0) return { width: UPSCALE_LONG_EDGE, height: UPSCALE_LONG_EDGE }
+      const scale = UPSCALE_LONG_EDGE / Math.max(w, h)
+      const even = (value) => Math.max(2, Math.round(value / 2) * 2)
+      return {
+        width: even(w * scale),
+        height: even(h * scale),
+      }
+    }
+
+    /** The prompt an upscale sends; the size is handled separately. */
+    const UPSCALE_PROMPT =
+      '将这张图片放大到 4K 超高清：保持原有构图、人物、光影、色彩与风格完全不变，只提升分辨率与细节锐度，补充纹理与边缘细节，去除噪点与模糊，不新增、不删除、不移动任何元素。'
 
     const MIN_ZOOM = 0.08
     const MAX_ZOOM = 4
@@ -553,7 +586,6 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-select-model{max-width:230px}
 .icv-controls-label{flex:none;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .icv-busy-elapsed{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
-.icv-rail{position:absolute;left:0;top:0;bottom:0;width:132px;z-index:6;display:flex;flex-direction:column;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .icv-annotate{width:auto;max-width:min(1100px,95vw);display:flex;flex-direction:column}
 .icv-annotate-stage{position:relative;display:flex;align-items:center;justify-content:center;background:#181818;border-radius:6px;overflow:hidden;margin:10px 12px;min-height:200px}
 .icv-annotate-fit{position:relative;display:inline-block;line-height:0;max-width:100%}
@@ -574,18 +606,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-annotate-size{width:90px;accent-color:var(--dsw-alias-brand-primary)}
 .icv-annotate-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 
-.icv-rail-head{display:flex;align-items:center;gap:5px;padding:7px 8px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1)}
-.icv-rail-list{flex:1;min-height:0;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:8px}
-.icv-rail-item{position:relative;width:100%;aspect-ratio:1;border-radius:7px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);cursor:pointer}
-.icv-rail-item img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
-.icv-rail-item[data-active="true"]{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 2px var(--dsw-alias-brand-primary)}
-.icv-rail-x{position:absolute;top:0;right:0;width:16px;height:16px;border-radius:0 0 0 7px;background:rgba(0,0,0,.62);color:#fff;font-size:11px;line-height:16px;text-align:center;opacity:0;transition:opacity .12s}
-.icv-rail-item:hover .icv-rail-x{opacity:1}
-.icv-rail-num{position:absolute;left:3px;bottom:3px;padding:0 4px;border-radius:4px;background:rgba(0,0,0,.55);color:#fff;font-size:9px;line-height:13px}
-.icv-rail-empty{padding:16px 10px;font-size:11px;line-height:1.6;color:var(--dsw-alias-label-secondary);text-align:center}
-.icv-rail-collapsed{position:absolute;left:0;top:50%;transform:translateY(-50%);z-index:6;width:20px;height:52px;border-radius:0 6px 6px 0;border:0;border-right:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-secondary);cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
-.icv-rail-collapsed:hover{background:var(--dsw-alias-bg-layer-2)}
-.icv-stage[data-rail='open']{padding-left:132px}
 .icv-node-foot{display:flex;align-items:center;gap:4px;padding:7px 9px;flex-wrap:wrap}
 .icv-refs{display:flex;align-items:center;gap:4px;padding:0 9px 7px;flex-wrap:wrap}
 .icv-ref{position:relative;width:34px;height:34px;border-radius:6px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
@@ -2619,7 +2639,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Fetches run against the content-addressed asset URL, so a menu action
      * never depends on the node still existing when it resolves.
      */
-    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onGrid, onAsReference, onDelete, onNotice }) {
+    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onGrid, onUpscale, onAsReference, onDelete, onNotice }) {
       const menuRef = useRef(null)
       const assetSrc = assetUrl(node.assetId)
 
@@ -2686,6 +2706,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         { key: 'copyLink', label: t('action.copyLink'), icon: 'link', run: copyAddress },
         { key: 'crop', label: t('action.crop'), icon: 'crop', run: () => onCrop(node) },
         { key: 'grid', label: t('grid.title'), icon: 'grid', run: () => onGrid(node) },
+        { key: 'upscale', label: t('upscale.title'), icon: 'upscale', run: () => onUpscale(node) },
         { key: 'ref', label: t('action.asReference'), icon: 'spark', run: () => onAsReference(node) },
         { key: 'delete', label: t('action.delete'), icon: 'close', danger: true, hint: 'Del', run: () => onDelete(node.id) },
       ]
@@ -2975,6 +2996,52 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       } finally {
         URL.revokeObjectURL(url)
       }
+    }
+
+    /* ------------------------------------------------------------------ *
+     * Upscale confirmation
+     * ------------------------------------------------------------------ */
+
+    /**
+     * "This will cost about ¥0.38 — go ahead?"
+     *
+     * Upscaling spends money and creates a card, so it asks first. The wording
+     * names the cost rather than the mechanics: that is the part a person
+     * actually has to decide about.
+     */
+    function UpscaleDialog({ t, target, onCancel, onConfirm }) {
+      return h(
+        Overlay,
+        { label: t('upscale.title'), onClose: onCancel },
+        h(
+          'div',
+          { className: 'icv-modal', style: { width: 'min(420px, 92vw)' } },
+          h(
+            'div',
+            { className: 'icv-modal-head' },
+            h(Icon, { name: 'upscale', size: 14 }),
+            h('span', null, t('upscale.title')),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-body' },
+            h('p', { className: 'icv-type', style: { margin: 0 } }, t('upscale.confirm')),
+            h(
+              'p',
+              { className: 'icv-mono', style: { margin: 0 } },
+              `${t('upscale.output')} ${String(target.width)} × ${String(target.height)}`,
+            ),
+            h('p', { className: 'icv-annotate-hint', style: { margin: 0 } }, t('upscale.note')),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-foot' },
+            h('div', { className: 'icv-spacer' }),
+            h(Button, { ghost: true, onClick: onCancel }, t('action.cancel')),
+            h(Button, { primary: true, icon: 'upscale', onClick: onConfirm }, t('upscale.apply')),
+          ),
+        ),
+      )
     }
 
     /* ------------------------------------------------------------------ *
@@ -3741,6 +3808,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 { className: 'icv-node-foot', style: { borderTop: '1px solid var(--dsw-alias-border-l1)' } },
                 h(IconButton, { name: 'image', title: t('action.preview'), onClick: () => props.onPreview(node) }),
                 h(IconButton, { name: 'crop', title: t('action.crop'), onClick: () => props.onCrop(node) }),
+                h(IconButton, { name: 'upscale', title: t('upscale.title'), onClick: () => props.onUpscale(node) }),
                 h('div', { className: 'icv-spacer', style: { flex: 1 } }),
                 historyIndex.total > 1
                   ? h(
@@ -3771,78 +3839,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }),
         h('div', { className: 'icv-port icv-port-in', title: t('label.references') }),
         h('div', { className: 'icv-resize', onPointerDown: (event) => props.onResize(event, node) }),
-      )
-    }
-
-
-    /* ------------------------------------------------------------------ *
-     * History sidebar
-     * ------------------------------------------------------------------ */
-
-    /**
-     * Generation history for the selected card, as a collapsible left rail.
-     *
-     * Kept out of the card on purpose: the in-card strip pushed the prompt area
-     * short and vanished with the card. One rail shows whichever card is
-     * selected and folds away when the board needs the room.
-     */
-    function HistoryRail({ t, open, onToggle, node, onPick, onDrop, onPreview }) {
-      const items = node === undefined || !Array.isArray(node.history) ? [] : node.history
-      if (!open) {
-        return h(
-          'button',
-          { type: 'button', className: 'icv-rail-collapsed', title: t('history.label'), onClick: onToggle },
-          h(Icon, { name: 'collapseRight', size: 14 }),
-        )
-      }
-      return h(
-        'div',
-        { className: 'icv-rail' },
-        h(
-          'div',
-          { className: 'icv-rail-head' },
-          h(Icon, { name: 'history', size: 13 }),
-          h('span', null, t('history.label')),
-          h('div', { className: 'icv-spacer' }),
-          h(IconButton, { name: 'collapseLeft', title: t('action.close'), onClick: onToggle }),
-        ),
-        items.length === 0
-          ? h('div', { className: 'icv-rail-empty' }, t('history.empty'))
-          : h(
-              'div',
-              { className: 'icv-rail-list' },
-              ...items.map((assetId, position) =>
-                h(
-                  'div',
-                  {
-                    key: assetId + '-' + String(position),
-                    className: 'icv-rail-item',
-                    'data-active': node.assetId === assetId ? 'true' : 'false',
-                    title: t('history.current'),
-                    onClick: () => onPick(node.id, assetId),
-                    onDoubleClick: () => onPreview(assetId),
-                  },
-                  h('img', { src: assetUrl(assetId), alt: '', draggable: false, loading: 'lazy' }),
-                  h('span', { className: 'icv-rail-num' }, String(position + 1)),
-                  items.length > 1
-                    ? h(
-                        'span',
-                        {
-                          className: 'icv-rail-x',
-                          title: t('history.remove'),
-                          role: 'button',
-                          tabIndex: 0,
-                          onClick: (event) => {
-                            event.stopPropagation()
-                            onDrop(node.id, assetId)
-                          },
-                        },
-                        String.fromCharCode(215),
-                      )
-                    : null,
-                ),
-              ),
-            ),
       )
     }
 
@@ -3987,6 +3983,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [cropTarget, setCropTarget] = useState(null)
       /** The picture being sliced into a grid; null closes the dialog. */
       const [gridTarget, setGridTarget] = useState(null)
+      /** The card waiting on "spend ¥0.38?" before upscaling; null closes it. */
+      const [upscaleTarget, setUpscaleTarget] = useState(null)
       /** The picture being annotated; null closes the editor. */
       const [annotateTarget, setAnnotateTarget] = useState(null)
       const [expandedNode, setExpandedNode] = useState(null)
@@ -3994,7 +3992,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [imageMenu, setImageMenu] = useState(null)
       const [settingsOpen, setSettingsOpen] = useState(false)
       /** The left history rail is open until the user folds it away. */
-      const [railOpen, setRailOpen] = useState(true)
       /** The asset library: pictures that outlive the card that made them. */
       const [libraryOpen, setLibraryOpen] = useState(false)
       const [pendingDelete, setPendingDelete] = useState(null)
@@ -4030,7 +4027,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const uploadFrom = useRef(null)
 
       const modalOpen =
-        preview !== null || cropTarget !== null || gridTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
+        preview !== null || cropTarget !== null || gridTarget !== null || upscaleTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
 
       /**
        * The document as it should be stored.
@@ -4971,34 +4968,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         return { total: list.length, index: index < 0 ? list.length - 1 : index, list }
       }, [])
 
-      /** Switch the card to one specific image from its history. */
-      const pickHistory = useCallback(
-        (nodeId, assetId) => {
-          if (typeof assetId === 'string' && assetId !== '') void applyAsset(nodeId, assetId)
-        },
-        [applyAsset],
-      )
-
-      /**
-       * Remove one entry from a card's history.
-       *
-       * The picture on screen cannot be removed: something has to be current, so
-       * the next available entry takes over first.
-       */
-      const dropHistory = useCallback(
-        (nodeId, assetId) => {
-          const node = docRef.current.nodes.find((entry) => entry.id === nodeId)
-          if (node === undefined) return
-          const list = Array.isArray(node.history) ? node.history : []
-          if (list.length <= 1) return
-          const remaining = list.filter((id) => id !== assetId)
-          if (remaining.length === 0) return
-          const nextAsset = node.assetId === assetId ? remaining[remaining.length - 1] : node.assetId
-          patchNode(nodeId, { history: remaining, assetId: nextAsset })
-        },
-        [patchNode],
-      )
-
       const stepHistory = useCallback(
         (nodeId, delta) => {
           const node = docRef.current.nodes.find((entry) => entry.id === nodeId)
@@ -5215,6 +5184,54 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           return created
         },
         [addDerivedNode, addEdge, t, toWorldFromCentre, uploadBlob],
+      )
+
+      /**
+       * Upscale a card into a new card, then generate it.
+       *
+       * The new card is created first and linked to the source, so the board
+       * shows what is being worked on — and if the generation fails the card is
+       * still there with its prompt, ready to retry. The size follows the
+       * source's own aspect ratio: only the longest edge is pinned.
+       */
+      const runUpscale = useCallback(
+        async (source) => {
+          const size = upscaleSize(source.width, source.height)
+          const live = docRef.current.nodes.some((entry) => entry.id === source.id)
+          const point = live
+            ? { x: source.x + (source.baseWidth ?? IMAGE_WIDTH) + 120, y: source.y }
+            : toWorldFromCentre()
+          const created = addNode({
+            id: newId('img'),
+            kind: 'image',
+            x: Math.round(point.x),
+            y: Math.round(point.y),
+            baseWidth: source.baseWidth ?? IMAGE_WIDTH,
+            prompt: UPSCALE_PROMPT,
+            size: `${String(size.width)}x${String(size.height)}`,
+            count: 1,
+            status: 'ready',
+            history: [],
+            title: `${t('upscale.title')} · ${String(size.width)}×${String(size.height)}`,
+          })
+          if (live) addEdge(source.id, created.id)
+          setSelectedIds(new Set([created.id]))
+          scheduleSave()
+          // `generate` reads the document, so the card has to be in it first.
+          // Writing it into the ref here — rather than waiting for the next
+          // render — makes that true immediately and keeps the call synchronous,
+          // which matters because this runs on the user's click.
+          docRef.current = {
+            ...docRef.current,
+            nodes: [...docRef.current.nodes, created],
+            edges: live
+              ? [...docRef.current.edges, { id: newId('edge'), from: source.id, to: created.id }]
+              : docRef.current.edges,
+          }
+          void generate(created.id)
+          return created
+        },
+        [addEdge, addNode, generate, scheduleSave, t, toWorldFromCentre],
       )
 
       /* ----- keyboard ----- */
@@ -5496,15 +5513,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               h(Button, { ghost: true, onClick: () => setUpdateDismissed(true) }, t('update.later')),
             )
           : null,
-        h(HistoryRail, {
-          t,
-          open: railOpen,
-          onToggle: () => setRailOpen((current) => !current),
-          node: selected === null ? undefined : nodesById.get(selected),
-          onPick: pickHistory,
-          onDrop: dropHistory,
-          onPreview: (assetId) => setPreview({ id: assetId, assetId }),
-        }),
         h(
           'div',
           {
@@ -5579,12 +5587,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onGenerate: generate,
                 onPreview: setPreview,
                 onCrop: setCropTarget,
+                onUpscale: (entry) => setUpscaleTarget(entry),
                 onAsReference: useAsReference,
                 onRequestDelete: setPendingDelete,
                 onDetachReference: removeEdge,
                 onHistory: stepHistory,
-                onPickHistory: pickHistory,
-                onDropHistory: dropHistory,
                 onExpand: setExpandedNode,
                 modelOptions: settings?.models ?? [],
                 onOpenSettings: () => setSettingsOpen(true),
@@ -5731,6 +5738,18 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 await applyCrop(blob, cropTarget)
               },
             }),
+        upscaleTarget === null
+          ? null
+          : h(UpscaleDialog, {
+              t,
+              target: upscaleSize(upscaleTarget.width, upscaleTarget.height),
+              onCancel: () => setUpscaleTarget(null),
+              onConfirm: () => {
+                const source = upscaleTarget
+                setUpscaleTarget(null)
+                void runUpscale(source)
+              },
+            }),
         gridTarget === null
           ? null
           : h(GridDialog, {
@@ -5809,6 +5828,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onGrid: (entry) => {
                 setImageMenu(null)
                 setGridTarget(entry)
+              },
+              onUpscale: (entry) => {
+                setImageMenu(null)
+                setUpscaleTarget(entry)
               },
               onAsReference: (entry) => {
                 setImageMenu(null)

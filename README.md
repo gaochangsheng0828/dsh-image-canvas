@@ -50,6 +50,14 @@ board in the main column.
   card, labelled with its position (`图片 2-1`), placed in the same reading order
   and linked back to the source. The source is never modified: slicing fans a
   picture out, it does not trim it.
+- **Upscale.** Every picture card has an **Upscale** button (also in its context
+  menu). It asks first — the dialog names the cost and the output size — and then
+  creates a new card, links it to the source and generates the upscale for you.
+  The new picture keeps the source's aspect ratio with the longest edge pinned to
+  1360 px, so a tall picture stays tall and a wide one stays wide. The prompt asks
+  for a 4K upscale: same composition, same subject, same light — only more
+  detail. The source is untouched; if the generation fails the new card is still
+  there with its prompt, ready to retry.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
   plus six colours, a thickness slider, undo and clear. Clicking the picture
