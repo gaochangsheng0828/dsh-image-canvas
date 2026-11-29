@@ -1067,6 +1067,15 @@ export function apply(ctx) {
     return {
       id: job.id,
       nodeId: job.nodeId,
+      /**
+       * What the page should do with the result.
+       *
+       * An ordinary generation fills in the card that asked for it; an upscale
+       * produces a plain picture card instead, because its "card" is only a
+       * placeholder that carries the request. The page cannot infer that from
+       * the images, so the job says which it was.
+       */
+      kind: job.kind,
       status: job.status,
       startedAt: job.startedAt,
       finishedAt: job.finishedAt ?? null,
@@ -1121,6 +1130,7 @@ export function apply(ctx) {
     const job = {
       id,
       nodeId,
+      kind: request?.kind === 'upscale' ? 'upscale' : 'generate',
       status: 'running',
       startedAt: Date.now(),
       finishedAt: null,

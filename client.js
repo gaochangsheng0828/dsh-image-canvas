@@ -150,6 +150,8 @@ window.__ModuleLoader__.load({
         'upscale.apply': '执行',
         'upscale.running': '正在放大',
         'upscale.noImage': '这张卡片还没有图片',
+        'upscale.failed': '高清放大失败',
+        'upscale.short': '高清',
         'settings.title': '生图接口设置',
         'settings.baseUrlHint': 'OpenAI 兼容接口的根地址，例如 https://sub-proxy-us.65535.space',
         'settings.modelHint': '留空则使用默认模型',
@@ -304,6 +306,8 @@ window.__ModuleLoader__.load({
         'upscale.apply': 'Upscale',
         'upscale.running': 'Upscaling',
         'upscale.noImage': 'This card has no picture yet',
+        'upscale.failed': 'Upscale failed',
+        'upscale.short': 'HD',
         'settings.title': 'Image provider',
         'settings.baseUrlHint': 'Root URL of an OpenAI-compatible endpoint, e.g. https://sub-proxy-us.65535.space',
         'settings.modelHint': 'Leave empty to use the default model',
@@ -403,6 +407,15 @@ window.__ModuleLoader__.load({
     /** The prompt an upscale sends; the size is handled separately. */
     const UPSCALE_PROMPT =
       '将这张图片放大到 4K 超高清：保持原有构图、人物、光影、色彩与风格完全不变，只提升分辨率与细节锐度，补充纹理与边缘细节，去除噪点与模糊，不新增、不删除、不移动任何元素。'
+
+    /**
+     * The model an upscale always uses.
+     *
+     * Fixed rather than following the card's picker: upscaling is one specific
+     * job with one price, and leaving it on whatever model the card happened to
+     * be set to would silently change both the result and the bill.
+     */
+    const UPSCALE_MODEL = 'gpt-image-2.5-flare'
 
     const MIN_ZOOM = 0.08
     const MAX_ZOOM = 4
@@ -569,6 +582,9 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-node-body{display:flex;flex-direction:column;min-height:0}
 .icv-thumb{display:block;width:100%;object-fit:contain;background:var(--dsw-alias-bg-layer-2);cursor:zoom-in}
 .icv-thumb-wrap{position:relative;cursor:pointer;background:var(--dsw-alias-bg-layer-2)}
+.icv-thumb-action{position:absolute;right:8px;bottom:8px;z-index:3;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.28)}
+.icv-thumb-action:hover{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff}
+body[data-ds-dark-theme] .icv-thumb-action:hover{color:var(--dsw-static-neutral-bluish-1000,#141414)}
 .icv-thumb-wrap[data-empty="true"]{min-height:170px}
 .icv-thumb-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dsw-alias-label-secondary);font-size:11px;text-align:center;padding:22px 14px;line-height:1.6}
 .icv-thumb-empty svg{opacity:.55}
@@ -3654,6 +3670,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             { className: 'icv-node-foot', style: { borderTop: '1px solid var(--dsw-alias-border-l1)' } },
             h(IconButton, { name: 'image', title: t('action.preview'), onClick: () => props.onPreview(node) }),
             h(IconButton, { name: 'crop', title: t('action.crop'), onClick: () => props.onCrop(node) }),
+            h(IconButton, { name: 'upscale', title: t('upscale.title'), onClick: () => props.onUpscale(node) }),
             h(IconButton, { name: 'spark', title: t('action.asReference'), onClick: () => props.onAsReference(node) }),
             h('div', { className: 'icv-spacer', style: { flex: 1 } }),
             h(
@@ -3759,6 +3776,31 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     h(Icon, { name: 'image', size: 34 }),
                     hasImage ? null : h('div', null, t('prompt.placeholder')),
                   ),
+            /**
+             * Upscale sits on the picture itself.
+             *
+             * It used to live only in the footer, where a narrow card pushed it
+             * out of sight — the button existed but could not be found. On the
+             * image it is always in the same place, whatever the footer does.
+             */
+            hasImage && !busy
+              ? h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'icv-thumb-action',
+                    title: t('upscale.title'),
+                    'aria-label': t('upscale.title'),
+                    onPointerDown: (event) => event.stopPropagation(),
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      props.onUpscale(node)
+                    },
+                  },
+                  h(Icon, { name: 'upscale', size: 13 }),
+                  h('span', null, t('upscale.short')),
+                )
+              : null,
             /* The card stays empty until there is a result to show. */
             null,
           ),
@@ -4622,17 +4664,47 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const applyJob = useCallback(
         (job) => {
           const node = docRef.current.nodes.find((entry) => entry.id === job.nodeId)
-          if (node === undefined) return
           if (job.status === 'error') {
+            if (node === undefined) return
             patchNode(job.nodeId, { status: 'error', error: `${t('error.generate')}：${job.error ?? ''}` })
             return
           }
           const images = Array.isArray(job.images) ? job.images : []
           const first = images[0]
           if (first === undefined) {
+            if (node === undefined) return
             patchNode(job.nodeId, { status: 'error', error: t('error.generate') })
             return
           }
+          // An upscale is not a generation of the card that asked for it: that
+          // card was only the request's placeholder. The result becomes a plain
+          // picture card — the same kind an upload makes, with a picture and no
+          // prompt — and the placeholder is removed.
+          if (job.kind === 'upscale') {
+            const anchor = node ?? { x: 0, y: 0, baseWidth: IMAGE_WIDTH }
+            const created = addNode({
+              id: newId('ast'),
+              kind: 'asset',
+              x: Math.round(anchor.x + (anchor.baseWidth ?? IMAGE_WIDTH) + 120),
+              y: Math.round(anchor.y),
+              baseWidth: IMAGE_WIDTH,
+              assetId: first.id,
+              width: first.width,
+              height: first.height,
+              history: [first.id],
+              status: 'ready',
+              title: `${t('upscale.title')} · ${String(first.width)}×${String(first.height)}`,
+            })
+            // Keep the relationship the placeholder had with the source.
+            for (const edge of docRef.current.edges) {
+              if (edge.to === job.nodeId) addEdge(edge.from, created.id)
+            }
+            if (node !== undefined) removeNode(job.nodeId)
+            setSelectedIds(new Set([created.id]))
+            scheduleSave()
+            return
+          }
+          if (node === undefined) return
           // Append against the current card, not a snapshot: a second run must
           // extend the history and anything added meanwhile must survive.
           setDoc((current) => ({
@@ -4675,7 +4747,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           })
           scheduleSave()
         },
-        [addNode, patchNode, scheduleSave, t],
+        [addEdge, addNode, patchNode, removeNode, scheduleSave, t],
       )
 
       /**
@@ -5201,21 +5273,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const point = live
             ? { x: source.x + (source.baseWidth ?? IMAGE_WIDTH) + 120, y: source.y }
             : toWorldFromCentre()
-          const created = addNode({
+          /**
+           * A placeholder card carries the request.
+           *
+           * Upscaling needs a card for the job to report against, but the person
+           * asked for a picture, not another prompt box — so this one is hidden
+           * from view by being marked as a request and is replaced by a plain
+           * picture card the moment the result lands.
+           */
+          const placeholder = addNode({
             id: newId('img'),
             kind: 'image',
             x: Math.round(point.x),
             y: Math.round(point.y),
             baseWidth: source.baseWidth ?? IMAGE_WIDTH,
             prompt: UPSCALE_PROMPT,
+            model: UPSCALE_MODEL,
             size: `${String(size.width)}x${String(size.height)}`,
             count: 1,
             status: 'ready',
             history: [],
-            title: `${t('upscale.title')} · ${String(size.width)}×${String(size.height)}`,
+            request: 'upscale',
           })
-          if (live) addEdge(source.id, created.id)
-          setSelectedIds(new Set([created.id]))
+          if (live) addEdge(source.id, placeholder.id)
           scheduleSave()
           // `generate` reads the document, so the card has to be in it first.
           // Writing it into the ref here — rather than waiting for the next
@@ -5223,15 +5303,38 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // which matters because this runs on the user's click.
           docRef.current = {
             ...docRef.current,
-            nodes: [...docRef.current.nodes, created],
+            nodes: [...docRef.current.nodes, placeholder],
             edges: live
-              ? [...docRef.current.edges, { id: newId('edge'), from: source.id, to: created.id }]
+              ? [...docRef.current.edges, { id: newId('edge'), from: source.id, to: placeholder.id }]
               : docRef.current.edges,
           }
-          void generate(created.id)
-          return created
+          patchNode(placeholder.id, { status: 'busy' })
+          try {
+            await requestJson(
+              '/jobs',
+              {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({
+                  kind: 'upscale',
+                  nodeId: placeholder.id,
+                  prompt: UPSCALE_PROMPT,
+                  model: UPSCALE_MODEL,
+                  size: `${String(size.width)}x${String(size.height)}`,
+                  n: 1,
+                  references: typeof source.assetId === 'string' ? [source.assetId] : [],
+                }),
+              },
+              30_000,
+            )
+            void pollJobs()
+          } catch (caught) {
+            removeNode(placeholder.id)
+            setNotice(`${t('upscale.failed')}：${errText(caught)}`)
+          }
+          return placeholder
         },
-        [addEdge, addNode, generate, scheduleSave, t, toWorldFromCentre],
+        [addEdge, addNode, patchNode, pollJobs, removeNode, scheduleSave, t, toWorldFromCentre],
       )
 
       /* ----- keyboard ----- */
