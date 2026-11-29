@@ -61,10 +61,19 @@ board in the main column.
 - **Save and export.** Every change is saved about half a second after you stop
   editing. **Save** forces it immediately, **Export** downloads the board as a
   JSON document, and **Import** puts such a document back on the canvas.
-- **Navigate.** Drag empty space to pan, scroll to zoom, **Fit** frames the whole
-  board, and the minimap jumps to a place on the board. A focused node moves with
-  the arrow keys (Shift for ten pixels at a time), and Delete asks before removing
-  it.
+- **Select.** Drag on empty canvas to sweep a selection box; every card it
+  touches is picked up, and dragging any of them moves the whole group. Ctrl or
+  Shift click toggles one card in or out. Delete removes the picked set — a
+  single card still asks first, a sweep does not. A click on empty space clears
+  the selection, and Escape drops it too.
+- **Connect to something new.** Pull a line out of a card's dot and let go on
+  another image card to link them. Let go on empty space instead and the add
+  menu opens right there; whatever you pick — text, image or upload — is created
+  at that spot and connected to the card you pulled from, in one gesture.
+- **Navigate.** Shift-drag or the middle button pans, scroll zooms, **Fit**
+  frames the whole board, and the minimap jumps to a place on the board. A
+  focused node moves with the arrow keys (Shift for ten pixels at a time).
+  Panning keeps the selection: moving the view is not a deselect.
 
 ## The provider
 
@@ -82,6 +91,19 @@ page, so the stored secret never travels back.
 
 The default base URL is `https://sub-proxy-us.65535.space` with the model
 `gpt-image-2.5-flare`; point it at your own service if you use a different one.
+
+## Generation runs on the Host
+
+Pressing **Generate** only *starts* the work: the Host owns the request and
+records it as a job. Closing the panel, switching to another panel or reloading
+DSH therefore no longer throws a picture away. The board resumes watching when
+it comes back — a card saved as busy is picked up again, and the finished
+picture is applied to it. Results are acknowledged once applied, so they are
+never applied twice.
+
+While a generation is running the board polls every two seconds. A card that is
+marked busy with no job behind it — what a lost page used to leave behind — is
+cleared instead of spinning forever.
 
 ## Limits
 
