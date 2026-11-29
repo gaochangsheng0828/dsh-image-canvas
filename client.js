@@ -605,6 +605,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-border-l2) 50% 100%);border-bottom-right-radius:11px;opacity:.75}
 .icv-resize:hover{opacity:1;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-brand-primary) 50% 100%)}
 .icv-minimap{position:absolute;right:12px;bottom:12px;width:168px;height:112px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);opacity:.94;overflow:hidden;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.14)}
+.icv-marquee{position:absolute;z-index:8;pointer-events:none;border:1px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);border-radius:2px}
 .icv-minimap-node{position:absolute;border-radius:2px;background:var(--dsw-alias-border-l2)}
 .icv-minimap-view{position:absolute;border:1px solid var(--dsw-alias-brand-primary);border-radius:2px;background:transparent}
 .icv-hint{position:absolute;left:12px;bottom:12px;font-size:11px;color:var(--dsw-alias-label-secondary);pointer-events:none;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:3px 8px;opacity:.9}
@@ -3236,7 +3237,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             style: { left: node.x, top: node.y, width },
             onPointerDown: (event) => {
               if (event.button !== 0) return
-              props.onSelect(node.id)
+              props.onSelect(node.id, event)
               if (event.target.closest?.('button,input,textarea,select,a,textarea') !== null) return
               props.onMoveStart(event, node)
             },
@@ -3254,7 +3255,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               spellCheck: false,
               onChange: (event) => props.onPatch(node.id, { text: event.target.value }),
               onPointerDown: (event) => {
-                props.onSelect(node.id)
+                props.onSelect(node.id, event)
                 event.stopPropagation()
               },
             }),
@@ -3288,7 +3289,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             style: { left: node.x, top: node.y, width },
             onPointerDown: (event) => {
               if (event.button !== 0) return
-              props.onSelect(node.id)
+              props.onSelect(node.id, event)
               if (event.target.closest?.('button,input,textarea,select,a') !== null) return
               props.onMoveStart(event, node)
             },
@@ -3375,7 +3376,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           style: { left: node.x, top: node.y, width },
           onPointerDown: (event) => {
             if (event.button !== 0) return
-            props.onSelect(node.id)
+            props.onSelect(node.id, event)
             if (event.target.closest?.('button,input,textarea,select,a') !== null) return
             props.onMoveStart(event, node)
           },
@@ -3700,7 +3701,40 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [notice, setNotice] = useState('')
       const [saveState, setSaveState] = useState('idle')
       const [saveError, setSaveError] = useState('')
-      const [selected, setSelected] = useState(null)
+      const [selectedIds, setSelectedIds] = useState(() => new Set())
+      /**
+       * One card, or a set of them.
+       *
+       * Everything that acts on "the selection" reads these two: `selected` is
+       * whichever card the detail UI follows (history rail, delete prompt) and
+       * `selectedIds` is the full set a marquee produced.
+       */
+      const selected = selectedIds.size === 1 ? [...selectedIds][0] : null
+      /**
+       * Change the selection.
+       *
+       * Called with a bare id it replaces the selection; the optional event lets
+       * Ctrl/Cmd and Shift toggle one card in or out of it, the way a file
+       * manager does. A set replaces it outright, which is what a marquee wants.
+       */
+      const setSelected = useCallback((value, event) => {
+        setSelectedIds((current) => {
+          const additive = event !== undefined && event !== null && (event.ctrlKey || event.metaKey || event.shiftKey)
+          const next = typeof value === 'function' ? value(current.size === 1 ? [...current][0] : null) : value
+          if (next === null || next === undefined) return current.size === 0 ? current : new Set()
+          if (Array.isArray(next)) return new Set(next)
+          if (next instanceof Set) return next
+          if (additive) {
+            const copy = new Set(current)
+            if (copy.has(next)) copy.delete(next)
+            else copy.add(next)
+            return copy
+          }
+          return current.size === 1 && [...current][0] === next ? current : new Set([next])
+        })
+      }, [])
+      /** The marquee rectangle in stage coordinates, while one is being dragged. */
+      const [marquee, setMarquee] = useState(null)
       const [preview, setPreview] = useState(null)
       const [cropTarget, setCropTarget] = useState(null)
       /** The picture being annotated; null closes the editor. */
@@ -3717,6 +3751,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [panning, setPanning] = useState(false)
       const [link, setLink] = useState(null)
       const [sizes, setSizes] = useState({})
+      /** Mirror for the pointer handlers, which must not read stale sizes. */
+      const sizesRef = useRef(sizes)
+      sizesRef.current = sizes
       const [stageBox, setStageBox] = useState({ width: 0, height: 0 })
       /**
        * Result of the update check.
@@ -3739,6 +3776,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const focusRequest = useRef(null)
       /** Where a file picked from "Upload" should land on the board. */
       const uploadOrigin = useRef(null)
+      /** The card a line was pulled from, when "Upload" finished a link gesture. */
+      const uploadFrom = useRef(null)
 
       const modalOpen =
         preview !== null || cropTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
@@ -3746,14 +3785,22 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       /**
        * The document as it should be stored.
        *
-       * Transient card state (`busy`, an error message) belongs to this page
-       * only: persisting it would restore a spinner that never resolves.
+       * `busy` is kept: a generation now runs on the Host, so a saved card that
+       * says busy is telling the truth — reopening the board resumes watching
+       * that job. An error message is still page-local, since it describes a
+       * failed attempt that will not be retried by itself; it is stored as
+       * `ready` so the card comes back usable rather than stuck red.
        */
       const serializable = useCallback((value) => ({
         ...value,
         nodes: value.nodes.map((node) => {
+          if (node.status === 'error') {
+            const { status, error, ...rest } = node
+            return { ...rest, status: 'ready' }
+          }
+          if (node.status === 'busy') return { ...node, error: '' }
           const { status, error, ...rest } = node
-          return status === 'busy' || status === 'error' ? { ...rest, status: 'ready' } : rest
+          return rest
         }),
       }), [])
 
@@ -3923,17 +3970,30 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         [scheduleSave],
       )
 
-      const removeNode = useCallback(
-        (id) => {
+      /** Remove several cards and every edge that touched them. */
+      const removeNodes = useCallback(
+        (ids) => {
+          const drop = new Set(ids)
+          if (drop.size === 0) return
           setDoc((current) => ({
             ...current,
-            nodes: current.nodes.filter((node) => node.id !== id),
-            edges: current.edges.filter((edge) => edge.from !== id && edge.to !== id),
+            nodes: current.nodes.filter((node) => !drop.has(node.id)),
+            edges: current.edges.filter((edge) => !drop.has(edge.from) && !drop.has(edge.to)),
           }))
-          setSelected((current) => (current === id ? null : current))
+          setSelectedIds((current) => {
+            const next = new Set([...current].filter((id) => !drop.has(id)))
+            return next.size === current.size ? current : next
+          })
           scheduleSave()
         },
         [scheduleSave],
+      )
+
+      const removeNode = useCallback(
+        (id) => {
+          removeNodes([id])
+        },
+        [removeNodes],
       )
 
       const addEdge = useCallback(
@@ -4010,28 +4070,90 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
       }, [loaded, scheduleSave])
 
-      /* ----- pan ----- */
+      /* ----- pan and marquee ----- */
 
+      /**
+       * Drag on empty canvas.
+       *
+       * The left button sweeps a selection box; the middle button — or the left
+       * one with Shift held — pans instead. That split is what every board of
+       * this kind does: once dragging empty space means "select", panning has to
+       * move to another gesture rather than disappear.
+       */
       const beginPan = (event) => {
-        if (event.button !== 0 && event.button !== 1) return
         if (event.target !== event.currentTarget) return
+        const wantsPan = event.button === 1 || event.shiftKey
+        if (event.button !== 0 && event.button !== 1) return
+        // Never start either gesture on top of a card.
+        if (event.button === 1) event.preventDefault()
         const startX = event.clientX
         const startY = event.clientY
+        const stage = stageRef.current
+        const rect = stage === null ? { left: 0, top: 0 } : stage.getBoundingClientRect()
         const startView = docRef.current.view
-        setPanning(true)
-        setSelected(null)
+        const view = startView
+
+        if (wantsPan) {
+          setPanning(true)
+          const move = (moveEvent) => {
+            setDoc((current) => ({
+              ...current,
+              view: { x: startView.x + (moveEvent.clientX - startX), y: startView.y + (moveEvent.clientY - startY), k: startView.k },
+            }))
+          }
+          const up = () => {
+            setPanning(false)
+            window.removeEventListener('pointermove', move)
+            window.removeEventListener('pointerup', up)
+            scheduleSave()
+          }
+          window.addEventListener('pointermove', move)
+          window.addEventListener('pointerup', up)
+          return
+        }
+
+        // Marquee: remember where it began in screen space and track the box.
+        const origin = { x: startX - rect.left, y: startY - rect.top }
+        setMarquee({ x: origin.x, y: origin.y, w: 0, h: 0 })
+        let live = { x: origin.x, y: origin.y, w: 0, h: 0 }
         const move = (moveEvent) => {
-          setDoc((current) => ({
-            ...current,
-            view: { x: startView.x + (moveEvent.clientX - startX), y: startView.y + (moveEvent.clientY - startY), k: startView.k },
-          }))
+          const x = moveEvent.clientX - rect.left
+          const y = moveEvent.clientY - rect.top
+          live = {
+            x: Math.min(origin.x, x),
+            y: Math.min(origin.y, y),
+            w: Math.abs(x - origin.x),
+            h: Math.abs(y - origin.y),
+          }
+          setMarquee(live)
         }
         const up = () => {
-          setPanning(false)
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', up)
-          scheduleSave()
-        }
+          setMarquee(null)
+          // A click without movement is just a click: it clears the selection.
+          if (live.w < 3 && live.h < 3) {
+            setSelectedIds(new Set())
+            return
+          }
+          // Convert the screen box into board space and keep every card it
+          // touches.
+          const toWorldPoint = (sx, sy) => ({
+            x: (sx - view.x) / view.k,
+            y: (sy - view.y) / view.k,
+          })
+          const a = toWorldPoint(live.x, live.y)
+          const b = toWorldPoint(live.x + live.w, live.y + live.h)
+          const hit = new Set()
+          for (const node of docRef.current.nodes) {
+            const size = sizesRef.current[node.id] ?? { width: node.baseWidth ?? IMAGE_WIDTH, height: 200 }
+            const right = node.x + size.width
+            const bottom = node.y + size.height
+            // Overlap, not containment: sweeping across a row of cards is the
+            // common gesture and should take all of them.
+            if (node.x < b.x && right > a.x && node.y < b.y && bottom > a.y) hit.add(node.id)
+          }
+          setSelectedIds(hit)        }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
       }
@@ -4042,14 +4164,25 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         event.stopPropagation()
         const startX = event.clientX
         const startY = event.clientY
-        const origin = { x: node.x, y: node.y }
+        // Dragging a card that is part of a marquee moves the whole group; drag
+        // one that is not and only it moves. That is what the picked set means.
+        const group = selectedIds.has(node.id) && selectedIds.size > 1 ? [...selectedIds] : [node.id]
+        const origins = new Map()
+        for (const id of group) {
+          const entry = docRef.current.nodes.find((candidate) => candidate.id === id)
+          if (entry !== undefined) origins.set(id, { x: entry.x, y: entry.y })
+        }
         const zoom = docRef.current.view.k
         const move = (moveEvent) => {
           const dx = (moveEvent.clientX - startX) / zoom
           const dy = (moveEvent.clientY - startY) / zoom
           setDoc((current) => ({
             ...current,
-            nodes: current.nodes.map((entry) => (entry.id === node.id ? { ...entry, x: Math.round(origin.x + dx), y: Math.round(origin.y + dy) } : entry)),
+            nodes: current.nodes.map((entry) => {
+              const origin = origins.get(entry.id)
+              if (origin === undefined) return entry
+              return { ...entry, x: Math.round(origin.x + dx), y: Math.round(origin.y + dy) }
+            }),
           }))
         }
         const up = () => {
@@ -4083,6 +4216,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         window.addEventListener('pointerup', up)
       }
 
+      /**
+       * Pull a reference line off a card's dot.
+       *
+       * Dropped on another image card it links the two, as before. Dropped on
+       * empty space it opens the add menu *there*, carrying the source with it:
+       * picking an entry makes the card on the spot and links it straight away,
+       * so "connect to something new" is one gesture instead of three.
+       */
       const beginLink = (event, node) => {
         event.stopPropagation()
         event.preventDefault()
@@ -4096,12 +4237,34 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', up)
           setLink(null)
-          const element = document.elementFromPoint(upEvent.clientX, upEvent.clientY)
+          // `elementFromPoint` is the reliable way to ask what is under the
+          // pointer, but it is not available everywhere; treat its absence as
+          // "empty space" rather than letting the gesture die silently.
+          let element = null
+          try {
+            element = typeof document.elementFromPoint === 'function'
+              ? document.elementFromPoint(upEvent.clientX, upEvent.clientY)
+              : null
+          } catch {
+            element = null
+          }
           const targetId = element?.closest?.('[data-node-id]')?.getAttribute('data-node-id')
-          if (typeof targetId !== 'string') return
-          const target = docRef.current.nodes.find((entry) => entry.id === targetId)
-          // Only image nodes consume input; a text node is a source, never a sink.
-          if (target?.kind === 'image') addEdge(node.id, targetId)
+          if (typeof targetId === 'string') {
+            const target = docRef.current.nodes.find((entry) => entry.id === targetId)
+            // Only image nodes consume input; a text node is a source, never a sink.
+            if (target?.kind === 'image') addEdge(node.id, targetId)
+            return
+          }
+          // Empty space: offer to make the card it should connect to.
+          const stage = stageRef.current
+          if (stage === null) return
+          const rect = stage.getBoundingClientRect()
+          setAddMenu({
+            x: clamp(upEvent.clientX - rect.left, 8, Math.max(8, rect.width - 310)),
+            y: clamp(upEvent.clientY - rect.top, 8, Math.max(8, rect.height - 340)),
+            world: toWorld(upEvent.clientX, upEvent.clientY),
+            from: node.id,
+          })
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
@@ -4127,7 +4290,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }, [])
 
       const uploadFiles = useCallback(
-        async (files, at) => {
+        async (files, at, from) => {
           const images = files.filter((file) => file.type.startsWith('image/'))
           if (images.length === 0) return
           const origin = at ?? toWorldFromCentre()
@@ -4141,7 +4304,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               const asset = await uploadBlob(file, file.type)
               // A dropped or pasted file is material, not a prompt: it gets the
               // plain picture node with no generation controls.
-              addNode({
+              const created = addNode({
                 id: newId('ast'),
                 kind: 'asset',
                 x: Math.round(origin.x + index * 40),
@@ -4153,13 +4316,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 history: [asset.id],
                 status: 'ready',
               })
+              // An upload that finished a line gesture connects to its source.
+              if (typeof from === 'string' && index === 0) addEdge(from, created.id)
             } catch (caught) {
               setNotice(`${t('error.upload')}：${errText(caught)}`)
             }
             index += 1
           }
         },
-        [addNode, t, toWorldFromCentre, uploadBlob],
+        [addEdge, addNode, t, toWorldFromCentre, uploadBlob],
       )
 
       /** Repoint a node at another stored asset and adopt its real size. */
@@ -4183,12 +4348,160 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       /* ----- generation ----- */
 
+      /** Jobs already applied, so a poll that races itself cannot apply twice. */
+      const appliedJobs = useRef(new Set())
+      /** The repeating poll; created lazily and cleared on unmount. */
+      const pollTimer = useRef(null)
+      const pollBusy = useRef(false)
+
+      /**
+       * Apply one finished job to its card.
+       *
+       * Everything is read from the *current* document: the card may have been
+       * moved, re-prompted or even deleted while the picture was being made.
+       */
+      const applyJob = useCallback(
+        (job) => {
+          const node = docRef.current.nodes.find((entry) => entry.id === job.nodeId)
+          if (node === undefined) return
+          if (job.status === 'error') {
+            patchNode(job.nodeId, { status: 'error', error: `${t('error.generate')}：${job.error ?? ''}` })
+            return
+          }
+          const images = Array.isArray(job.images) ? job.images : []
+          const first = images[0]
+          if (first === undefined) {
+            patchNode(job.nodeId, { status: 'error', error: t('error.generate') })
+            return
+          }
+          // Append against the current card, not a snapshot: a second run must
+          // extend the history and anything added meanwhile must survive.
+          setDoc((current) => ({
+            ...current,
+            nodes: current.nodes.map((entry) => {
+              if (entry.id !== job.nodeId) return entry
+              const base = Array.isArray(entry.history) ? entry.history : []
+              const history = base
+                .concat(images.map((image) => image.id))
+                .filter((id, index, all) => all.indexOf(id) === index)
+              return {
+                ...entry,
+                status: 'ready',
+                assetId: first.id,
+                width: first.width,
+                height: first.height,
+                history,
+                error: '',
+              }
+            }),
+          }))
+          // Extra results of one batch become their own cards to the right, so a
+          // four-image generation is visible instead of hidden behind a history.
+          images.slice(1).forEach((image, index) => {
+            addNode({
+              id: newId('img'),
+              kind: 'image',
+              x: node.x + (node.baseWidth ?? IMAGE_WIDTH) + 90,
+              y: node.y + index * 260,
+              baseWidth: IMAGE_WIDTH,
+              prompt: node.prompt ?? '',
+              size: node.size ?? '',
+              count: 1,
+              assetId: image.id,
+              width: image.width,
+              height: image.height,
+              history: [image.id],
+              status: 'ready',
+            })
+          })
+          scheduleSave()
+        },
+        [addNode, patchNode, scheduleSave, t],
+      )
+
+      /**
+       * Ask the Host what has finished and apply it.
+       *
+       * Cheap enough to run on a timer: one small GET, and a card only changes
+       * when a job actually settles.
+       */
+      const pollJobs = useCallback(async () => {
+        if (pollBusy.current) return
+        pollBusy.current = true
+        try {
+          const payload = await requestJson('/jobs', { method: 'GET' }, 20_000)
+          const jobs = Array.isArray(payload.jobs) ? payload.jobs : []
+          const settled = jobs.filter((job) => job.status !== 'running')
+          const finished = settled.filter((job) => !appliedJobs.current.has(job.id))
+          if (finished.length > 0) {
+            for (const job of finished) {
+              appliedJobs.current.add(job.id)
+              applyJob(job)
+            }
+            // Tell the Host they landed, so they are not applied a second time
+            // by another page or after a reload.
+            await requestJson('/jobs/ack', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ ids: finished.map((job) => job.id) }),
+            }, 15_000).catch(() => {})
+          }
+          // A card marked busy with no job behind it would spin forever — that
+          // is exactly what a lost page left behind before jobs existed. Only
+          // cards no known job claims are cleared: one that a job just settled
+          // has already been rewritten above and must not be touched again.
+          const known = new Set(jobs.map((job) => job.nodeId))
+          setDoc((current) => {
+            const stale = current.nodes.filter((entry) => entry.status === 'busy' && !known.has(entry.id))
+            if (stale.length === 0) return current
+            const ids = new Set(stale.map((entry) => entry.id))
+            return {
+              ...current,
+              nodes: current.nodes.map((entry) => (ids.has(entry.id) ? { ...entry, status: 'ready' } : entry)),
+            }
+          })
+        } catch {
+          // A failed poll is not worth a banner: the next tick tries again.
+        } finally {
+          pollBusy.current = false
+        }
+      }, [applyJob])
+
+      /**
+       * A generation is in flight: check every two seconds.
+       *
+       * Also runs once on load, which is how a page that was closed mid-run
+       * discovers the picture that finished while it was away.
+       */
+      const busyOnBoard = doc.nodes.some((entry) => entry.status === 'busy')
+      useEffect(() => {
+        if (pollTimer.current !== null) {
+          clearInterval(pollTimer.current)
+          pollTimer.current = null
+        }
+        if (!loaded) return
+        void pollJobs()
+        if (busyOnBoard) {
+          pollTimer.current = setInterval(() => void pollJobs(), 2000)
+        }
+        return () => {
+          if (pollTimer.current !== null) clearInterval(pollTimer.current)
+          pollTimer.current = null
+        }
+      }, [busyOnBoard, loaded, pollJobs])
+
+
       /**
        * Run one image node.
        *
        * Incoming edges supply what the request needs: image node edges become
        * reference images, text node edges become prompt context, the way a style
        * or character note visually sitting on the line into a node would read.
+       *
+       * The request only *starts* the work: the Host keeps running it and
+       * records the outcome in a job, which `pollJobs` picks up. That is what
+       * makes leaving the canvas safe — navigating away closes this page, but
+       * the picture finishes on the Host and is applied when the board returns.
        */
       const generate = useCallback(
         async (nodeId) => {
@@ -4212,12 +4525,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const prompt = [own, ...contextNotes].filter((part) => part !== '').join('\n\n')
           patchNode(nodeId, { status: 'busy', error: '' })
           try {
-            const payload = await requestJson(
-              '/generate',
+            await requestJson(
+              '/jobs',
               {
                 method: 'POST',
                 headers: { 'content-type': 'application/json' },
                 body: JSON.stringify({
+                  nodeId,
                   prompt,
                   model: node.model ?? '',
                   size: node.size ?? '',
@@ -4225,59 +4539,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   references,
                 }),
               },
-              // Host aborts upstream at 300s; wait a little longer so its own
-              // timeout error reaches the user instead of this side giving up first.
-              330_000,
+              // Starting a job is quick; the slow part runs on the Host.
+              30_000,
             )
-            const images = Array.isArray(payload.images) ? payload.images : []
-            const first = images[0]
-            if (first === undefined) throw new Error(t('error.generate'))
-            // Append against the *current* node, not the snapshot captured when the
-            // request started: a second generation must extend the history, and
-            // anything added while it ran must survive.
-            let merged = []
-            setDoc((current) => ({
-              ...current,
-              nodes: current.nodes.map((entry) => {
-                if (entry.id !== nodeId) return entry
-                const base = Array.isArray(entry.history) ? entry.history : []
-                merged = base.concat(images.map((image) => image.id)).filter((id, index, all) => all.indexOf(id) === index)
-                return {
-                  ...entry,
-                  status: 'ready',
-                  assetId: first.id,
-                  width: first.width,
-                  height: first.height,
-                  history: merged,
-                  error: '',
-                }
-              }),
-            }))
-            scheduleSave()
-            // Extra results of one batch become their own cards to the right, so a
-            // four-image generation is visible instead of hidden behind a history.
-            images.slice(1).forEach((image, index) => {
-              addNode({
-                id: newId('img'),
-                kind: 'image',
-                x: node.x + (node.baseWidth ?? IMAGE_WIDTH) + 90,
-                y: node.y + index * 260,
-                baseWidth: IMAGE_WIDTH,
-                prompt: node.prompt ?? '',
-                size: node.size ?? '',
-                count: 1,
-                assetId: image.id,
-                width: image.width,
-                height: image.height,
-                history: [image.id],
-                status: 'ready',
-              })
-            })
+            // The node stays busy until the job reports back.
+            void pollJobs()
           } catch (caught) {
             patchNode(nodeId, { status: 'error', error: `${t('error.generate')}：${errText(caught)}` })
           }
         },
-        [addNode, patchNode, scheduleSave, t],
+        [patchNode, pollJobs, t],
       )
 
       /* ----- node factories ----- */
@@ -4629,9 +4900,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // A dialog owns the keyboard while it is open: Delete must not stack a
           // confirmation on top of it, and Escape there closes the dialog only.
           if (modalOpen) return
-          if ((event.key === 'Delete' || event.key === 'Backspace') && selected !== null) {
+          if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.size > 0) {
             event.preventDefault()
-            setPendingDelete(selected)
+            // One card asks the usual "are you sure"; a marquee of several is
+            // already a deliberate sweep, so it is removed in one go.
+            if (selectedIds.size === 1) {
+              setPendingDelete([...selectedIds][0])
+              return
+            }
+            removeNodes([...selectedIds])
             return
           }
           if (event.key === 'Escape') {
@@ -4645,7 +4922,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-      }, [fitView, modalOpen, selected])
+      }, [fitView, modalOpen, removeNodes, selectedIds])
 
       /* ----- paste ----- */
 
@@ -4828,7 +5105,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               event.target.value = ''
               const origin = uploadOrigin.current
               uploadOrigin.current = null
-              if (files.length > 0) void uploadFiles(files, origin ?? toWorldFromCentre())
+              // A line pulled off a card and finished with "Upload" should still
+              // end up connected: remember the source across the file dialog.
+              const from = uploadFrom.current
+              uploadFrom.current = null
+              if (files.length > 0) void uploadFiles(files, origin ?? toWorldFromCentre(), from ?? undefined)
             },
           }),
         ),
@@ -4956,7 +5237,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 node,
                 t,
                 ordinal: index + 1,
-                selected: selected === node.id,
+                selected: selectedIds.has(node.id),
                 maxReferences: 4,
                 candidates: node.kind === 'image' ? candidatesOf(node.id) : [],
                 references: node.kind === 'image' ? referencesOf(node.id) : [],
@@ -5011,13 +5292,20 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onClose: () => setAddMenu(null),
                 onPick: (kind) => {
                   const point = addMenu.world
+                  // Pulled off a card's dot: whatever gets made here is the sink
+                  // of that line, so link it as soon as it exists.
+                  const from = addMenu.from
                   setAddMenu(null)
-                  if (kind === 'text') addTextNode(point)
-                  else if (kind === 'image') addImageNode(point)
+                  let created
+                  if (kind === 'text') created = addTextNode(point)
+                  else if (kind === 'image') created = addImageNode(point)
                   else if (kind === 'upload') {
                     uploadOrigin.current = point
+                    uploadFrom.current = typeof from === 'string' ? from : null
                     fileRef.current?.click()
+                    return
                   }
+                  if (typeof from === 'string' && created !== undefined && created !== null) addEdge(from, created.id)
                 },
               }),
           doc.nodes.length === 0
@@ -5029,6 +5317,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 h('p', null, t('empty.shortcut')),
               )
             : h('div', { className: 'icv-hint' }, t('panel.hint')),
+          // The rubber-band box follows the pointer in stage space; it is HTML
+          // so it never ends up in an export and costs no canvas repaint.
+          marquee === null || marquee.w < 1 || marquee.h < 1
+            ? null
+            : h('div', {
+                className: 'icv-marquee',
+                style: { left: `${String(marquee.x)}px`, top: `${String(marquee.y)}px`, width: `${String(marquee.w)}px`, height: `${String(marquee.h)}px` },
+              }),
           minimap === null
             ? null
             : h(

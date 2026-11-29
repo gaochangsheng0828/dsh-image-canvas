@@ -221,6 +221,17 @@ function secretPath(dataDir) {
   return join(dataDir, 'secret.json')
 }
 
+/**
+ * Where background generation jobs are recorded.
+ *
+ * The job lives here rather than in the page so that leaving the canvas — a
+ * reload, another panel, a closed tab — cannot lose a picture the user has
+ * already paid for. The page only ever *watches* this file.
+ */
+function jobsPath(dataDir) {
+  return join(dataDir, 'jobs.json')
+}
+
 async function ensureDir(path) {
   await mkdir(path, { recursive: true })
 }
@@ -1040,6 +1051,125 @@ export function apply(ctx) {
     }
   }
 
+  /**
+   * Running generation jobs, keyed by job id.
+   *
+   * In memory while the Host lives, mirrored to `jobs.json` so a page that
+   * reloads — or a panel that was closed and reopened — can still find out what
+   * happened while it was away. The page is a viewer here, never the owner.
+   */
+  const jobs = new Map()
+  /** Jobs older than this are pruned: they are only a bridging record. */
+  const JOB_TTL_MS = 24 * 60 * 60 * 1000
+
+  /** The public shape of a job; the page never sees anything else. */
+  function publicJob(job) {
+    return {
+      id: job.id,
+      nodeId: job.nodeId,
+      status: job.status,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt ?? null,
+      images: job.images ?? [],
+      error: job.error ?? null,
+    }
+  }
+
+  async function persistJobs() {
+    try {
+      await ensureDir(dataDir)
+      const list = [...jobs.values()].map(publicJob)
+      await writeJson(jobsPath(dataDir), { jobs: list })
+    } catch {
+      // A failed write must not break the generation that is running: the job
+      // is still in memory, so a page that stays open still gets its answer.
+    }
+  }
+
+  async function loadJobs() {
+    const stored = await readJson(jobsPath(dataDir), { jobs: [] })
+    const list = Array.isArray(stored?.jobs) ? stored.jobs : []
+    const now = Date.now()
+    for (const entry of list) {
+      if (entry === null || typeof entry !== 'object') continue
+      if (typeof entry.id !== 'string' || typeof entry.nodeId !== 'string') continue
+      // A job recorded as running when the Host died will never finish; report
+      // it as failed so the card is not stuck on a spinner forever.
+      if (entry.status === 'running') {
+        jobs.set(entry.id, {
+          ...entry,
+          status: 'error',
+          error: '生成任务被中断（DSH 重启或退出）。请重试。',
+          finishedAt: now,
+        })
+        continue
+      }
+      if (typeof entry.finishedAt === 'number' && now - entry.finishedAt > JOB_TTL_MS) continue
+      jobs.set(entry.id, entry)
+    }
+  }
+
+  /**
+   * Start a generation and return the job immediately.
+   *
+   * The caller does not wait for the picture: it gets an id, polls or listens,
+   * and the work continues no matter what the page does next.
+   */
+  function startJob(request) {
+    const id = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const nodeId = typeof request?.nodeId === 'string' ? request.nodeId : ''
+    const job = {
+      id,
+      nodeId,
+      status: 'running',
+      startedAt: Date.now(),
+      finishedAt: null,
+      images: [],
+      error: null,
+    }
+    jobs.set(id, job)
+    void persistJobs()
+
+    // Deliberately not awaited: this promise outlives the request that made it.
+    void (async () => {
+      try {
+        const result = await generate(request)
+        const current = jobs.get(id)
+        if (current === undefined) return
+        current.status = 'done'
+        current.images = result.images
+        current.finishedAt = Date.now()
+        await persistJobs()
+      } catch (error) {
+        const current = jobs.get(id)
+        if (current === undefined) return
+        current.status = 'error'
+        current.error = describeError(error)
+        current.finishedAt = Date.now()
+        await persistJobs()
+      }
+    })()
+
+    return publicJob(job)
+  }
+
+  /** Every job still known, newest first. */
+  function listJobs() {
+    return [...jobs.values()]
+      .map(publicJob)
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .slice(0, 50)
+  }
+
+  ctx.effect(
+    () => {
+      // Restore the record before serving, so a reload finds last run's jobs.
+      void loadJobs()
+      return undefined
+    },
+    'image-canvas: restore generation jobs',
+  )
+
   ctx.effect(
     () =>
       ctx.webServer.register({
@@ -1205,6 +1335,37 @@ export function apply(ctx) {
                 'public, max-age=31536000, immutable',
                 method === 'HEAD',
               )
+              return
+            }
+
+            /**
+             * Start a generation and answer at once.
+             *
+             * This is what the page uses: it gets a job id back immediately and
+             * the picture keeps cooking on this side, so navigating away from
+             * the canvas no longer throws the work away. `/generate` stays for
+             * callers that genuinely want to block on the result.
+             */
+            if (route === '/jobs' && method === 'POST') {
+              const body = await readJsonBody(request, ASSET_MAX_BYTES)
+              sendJson(response, 202, startJob(body))
+              return
+            }
+
+            if (route === '/jobs' && method === 'GET') {
+              sendJson(response, 200, { jobs: listJobs() })
+              return
+            }
+
+            if (route === '/jobs/ack' && method === 'POST') {
+              // The page has taken delivery of these results; drop the record so
+              // the file does not grow and an old job cannot be applied twice.
+              const body = await readJsonBody(request, 64 * 1024)
+              for (const id of Array.isArray(body?.ids) ? body.ids : []) {
+                if (typeof id === 'string') jobs.delete(id)
+              }
+              await persistJobs()
+              sendJson(response, 200, { jobs: listJobs() })
               return
             }
 
