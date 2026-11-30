@@ -33,8 +33,14 @@ const PREFIX = '/image-canvas'
 const ASSET_MAX_BYTES = 24 * 1024 * 1024
 /** Largest persisted canvas document; a board of many nodes stays far below. */
 const STATE_MAX_BYTES = 24 * 1024 * 1024
-/** Upstream image generation is slow; keep well above the provider's own cap. */
-const GENERATE_TIMEOUT_MS = 300_000
+/**
+ * Upstream image generation is slow; keep well above the provider's own cap.
+ *
+ * Measured on this proxy: a 1360x768 image-to-image took 31-40s in a quiet
+ * period and 206s when the pool was busy. 300s left almost no headroom and the
+ * retry adds another attempt on top, so the budget is doubled.
+ */
+const GENERATE_TIMEOUT_MS = 600_000
 /** Unreferenced assets are deleted only after this age, so a fresh upload survives. */
 const ASSET_GRACE_MS = 24 * 60 * 60 * 1000
 

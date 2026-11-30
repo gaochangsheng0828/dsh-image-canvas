@@ -3658,6 +3658,33 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     style: { height: `${String(Math.round(imageHeight))}px` },
                   })
                 : h('div', { className: 'icv-thumb-empty' }, h(Icon, { name: 'image', size: 34 })),
+              /**
+               * The same upscale badge the generation card carries.
+               *
+               * A material card is a picture too, and it is the usual starting
+               * point for an upscale — leaving the badge only on generation
+               * cards hid it exactly where it was most wanted.
+               */
+              hasImage
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icv-thumb-action',
+                      'data-busy': upscaling ? 'true' : 'false',
+                      title: upscaling ? t('upscale.running') : t('upscale.title'),
+                      'aria-label': upscaling ? t('upscale.running') : t('upscale.title'),
+                      disabled: upscaling,
+                      onPointerDown: (event) => event.stopPropagation(),
+                      onClick: (event) => {
+                        event.stopPropagation()
+                        if (!upscaling) props.onUpscale(node)
+                      },
+                    },
+                    upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
+                    h('span', null, upscaling ? t('upscale.running') : t('upscale.short')),
+                  )
+                : null,
             ),
           ),
           h(
