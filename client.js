@@ -4664,7 +4664,23 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const applyJob = useCallback(
         (job) => {
           const node = docRef.current.nodes.find((entry) => entry.id === job.nodeId)
+          /**
+           * A failed upscale leaves nothing behind.
+           *
+           * Its card was a hidden placeholder, so there is nowhere sensible to
+           * show an error and nothing for the user to retry on — say what
+           * happened in the notice bar and take the placeholder away.
+           */
+          const dropPlaceholder = (message) => {
+            if (node?.request === 'upscale' || job.kind === 'upscale') {
+              if (node !== undefined) removeNode(job.nodeId)
+              setNotice(message)
+              return true
+            }
+            return false
+          }
           if (job.status === 'error') {
+            if (dropPlaceholder(`${t('upscale.failed')}：${job.error ?? ''}`)) return
             if (node === undefined) return
             patchNode(job.nodeId, { status: 'error', error: `${t('error.generate')}：${job.error ?? ''}` })
             return
@@ -4672,6 +4688,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const images = Array.isArray(job.images) ? job.images : []
           const first = images[0]
           if (first === undefined) {
+            if (dropPlaceholder(t('upscale.failed'))) return
             if (node === undefined) return
             patchNode(job.nodeId, { status: 'error', error: t('error.generate') })
             return
@@ -4747,7 +4764,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           })
           scheduleSave()
         },
-        [addEdge, addNode, patchNode, removeNode, scheduleSave, t],
+        [addEdge, addNode, patchNode, removeNode, scheduleSave, setNotice, t],
       )
 
       /**
@@ -5669,7 +5686,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               link === null ? null : h('path', { className: 'icv-edge icv-edge-active', d: linkPath }),
             ),
             doc.nodes.map((node, index) =>
-              h(
+              /**
+               * A request placeholder is bookkeeping, not a card.
+               *
+               * Upscaling needs somewhere for the Host's job to report against,
+               * but the user asked for a picture, not another prompt box — so it
+               * stays in the document and is deliberately never drawn.
+               */
+              node.request === 'upscale'
+                ? null
+                : h(
                 CrashGuard,
                 { t, key: node.id },
               h(NodeCard, {
@@ -5787,7 +5813,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     }))
                   },
                 },
-                doc.nodes.map((node) => {
+                doc.nodes.filter((node) => node.request !== 'upscale').map((node) => {
                   const size = sizes[node.id] ?? { width: node.baseWidth ?? IMAGE_WIDTH, height: 200 }
                   return h('div', {
                     key: node.id,

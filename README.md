@@ -59,8 +59,10 @@ board in the main column.
   1360 px, so a tall picture stays tall and a wide one stays wide. The prompt asks
   for a 4K upscale — same composition, same subject, same light — and the model is
   fixed to `gpt-image-2.5-flare`, so the price is the one the dialog quoted no
-  matter what the source card was set to. The source is untouched; if the
-  generation fails, nothing is left behind on the board.
+  matter what the source card was set to. The source is untouched. While the
+  upscale runs nothing extra appears on the board — the request itself is
+  bookkeeping, not a card — and if it fails the reason shows in the notice bar
+  and nothing is left behind.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
   plus six colours, a thickness slider, undo and clear. Clicking the picture

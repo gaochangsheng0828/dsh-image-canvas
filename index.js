@@ -989,12 +989,15 @@ export function apply(ctx) {
     let payload
     try {
       /**
-       * Ask the provider, retrying the transient failures once.
+       * Ask the provider, retrying transient failures once.
        *
-       * The proxy answers 502 "upstream provider could not be reached" when its
-       * own backend is momentarily unavailable — measured on this endpoint, the
-       * same request succeeded on retry. Only that class is retried: a 4xx means
-       * the request itself is wrong and repeating it would just fail again.
+       * Two classes are worth repeating: a 5xx from the proxy ("upstream
+       * provider could not be reached" while its pool is reselected) and a
+       * network-level failure, which surfaces as `fetch failed` / ECONNRESET and
+       * means the connection died before the provider answered. The second kind
+       * used to abort the whole job, so one dropped socket threw away a picture
+       * the user had already paid for. A 4xx is not retried: the request itself
+       * is wrong and repeating it would fail identically.
        */
       const attempt = async () => {
         const response = await fetch(url, {
@@ -1006,10 +1009,18 @@ export function apply(ctx) {
         return { response, text: await response.text() }
       }
 
-      let outcome = await attempt()
       const isTransient = (status) => status === 502 || status === 503 || status === 504
-      if (isTransient(outcome.response.status)) {
-        // One short pause: the upstream pool is being re-selected, not rebuilt.
+      let outcome
+      try {
+        outcome = await attempt()
+        if (isTransient(outcome.response.status)) {
+          // One short pause: the upstream pool is being re-selected, not rebuilt.
+          await new Promise((resolve) => setTimeout(resolve, 2500))
+          outcome = await attempt()
+        }
+      } catch (networkError) {
+        // An abort is the user's own timeout paying off — do not retry it.
+        if (networkError?.name === 'AbortError') throw networkError
         await new Promise((resolve) => setTimeout(resolve, 2500))
         outcome = await attempt()
       }
