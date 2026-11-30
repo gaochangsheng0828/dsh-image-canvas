@@ -3500,6 +3500,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        * runs while the card is busy, so idle cards schedule nothing.
        */
       const elapsedSeconds = useElapsedSeconds(busy)
+      /** Seconds since this card's upscale started, so a slow wait is legible. */
+      const upscaleSeconds = useElapsedSeconds(upscaling)
       const hasImage = typeof node.assetId === 'string' && node.assetId !== ''
       /** A pure material node: an uploaded or dropped picture with no prompt. */
       const isAsset = isText ? false : node.kind === 'asset'
@@ -3682,7 +3684,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                       },
                     },
                     upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
-                    h('span', null, upscaling ? t('upscale.running') : t('upscale.short')),
+                    h('span', null, upscaling ? `${t('upscale.running')} ${String(upscaleSeconds)}s` : t('upscale.short')),
                   )
                 : null,
             ),
@@ -3824,7 +3826,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     },
                   },
                   upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
-                  h('span', null, upscaling ? t('upscale.running') : t('upscale.short')),
+                  h('span', null, upscaling ? `${t('upscale.running')} ${String(upscaleSeconds)}s` : t('upscale.short')),
                 )
               : null,
             /* The card stays empty until there is a result to show. */
@@ -4820,7 +4822,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        * the caller can decide whether another look is worth it.
        */
       const pollJobs = useCallback(async () => {
-        if (pollBusy.current) return 0
+        /**
+         * -1 means "a poll is already in flight, I do not know".
+         *
+         * Returning 0 here used to claim the Host had nothing running, and the
+         * caller stops its timer on 0 — so one slow request silently ended the
+         * polling for good and a finished picture was never collected.
+         */
+        if (pollBusy.current) return -1
         pollBusy.current = true
         try {
           const payload = await requestJson('/jobs', { method: 'GET' }, 20_000)
@@ -4883,17 +4892,27 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
         if (!loaded) return undefined
         let alive = true
+        let idleChecks = 0
         const tick = async () => {
           const running = await pollJobs()
           if (!alive) return
-          if (running > 0) {
-            if (pollTimer.current === null) {
-              pollTimer.current = setInterval(() => void tick(), 2000)
-            }
-          } else if (pollTimer.current !== null) {
-            // Nothing left on the Host: stop looking until something starts.
+          /**
+           * Standing down is deliberately conservative.
+           *
+           * Only an explicit zero counts as idle, and it takes two quiet
+           * answers in a row. A single wrong reading here used to end the watch
+           * for good — which is how a picture that had already finished on the
+           * Host never reached the board.
+           */
+          if (running === 0) idleChecks += 1
+          else idleChecks = 0
+          if (idleChecks >= 2 && pollTimer.current !== null) {
             clearInterval(pollTimer.current)
             pollTimer.current = null
+            return
+          }
+          if (pollTimer.current === null) {
+            pollTimer.current = setInterval(() => void tick(), 2000)
           }
         }
         void tick()
