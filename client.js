@@ -145,8 +145,6 @@ window.__ModuleLoader__.load({
         'grid.failed': '切分失败',
         'upscale.title': '高清放大',
         'upscale.confirm': '将消耗约 ¥0.38，是否执行？',
-        'upscale.output': '输出尺寸',
-        'upscale.note': '会新建一个节点并自动连接到原图，原图不变',
         'upscale.apply': '执行',
         'upscale.running': '正在放大',
         'upscale.noImage': '这张卡片还没有图片',
@@ -301,8 +299,6 @@ window.__ModuleLoader__.load({
         'grid.failed': 'Slice failed',
         'upscale.title': 'Upscale',
         'upscale.confirm': 'This will cost about ¥0.38. Continue?',
-        'upscale.output': 'Output size',
-        'upscale.note': 'Creates a new card linked to this one; the original is untouched',
         'upscale.apply': 'Upscale',
         'upscale.running': 'Upscaling',
         'upscale.noImage': 'This card has no picture yet',
@@ -584,6 +580,9 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-thumb-wrap{position:relative;cursor:pointer;background:var(--dsw-alias-bg-layer-2)}
 .icv-thumb-action{position:absolute;right:8px;bottom:8px;z-index:3;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.28)}
 .icv-thumb-action:hover{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:#fff}
+.icv-thumb-action[data-busy="true"]{cursor:default;opacity:.92}
+.icv-thumb-action[data-busy="true"]:hover{background:var(--dsw-alias-bg-overlay);border-color:var(--dsw-alias-border-l1);color:var(--dsw-alias-label-primary)}
+.icv-thumb-action .icv-spin{width:11px;height:11px;border-width:1.5px}
 body[data-ds-dark-theme] .icv-thumb-action:hover{color:var(--dsw-static-neutral-bluish-1000,#141414)}
 .icv-thumb-wrap[data-empty="true"]{min-height:170px}
 .icv-thumb-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--dsw-alias-label-secondary);font-size:11px;text-align:center;padding:22px 14px;line-height:1.6}
@@ -3042,12 +3041,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             'div',
             { className: 'icv-modal-body' },
             h('p', { className: 'icv-type', style: { margin: 0 } }, t('upscale.confirm')),
-            h(
-              'p',
-              { className: 'icv-mono', style: { margin: 0 } },
-              `${t('upscale.output')} ${String(target.width)} × ${String(target.height)}`,
-            ),
-            h('p', { className: 'icv-annotate-hint', style: { margin: 0 } }, t('upscale.note')),
           ),
           h(
             'div',
@@ -3500,6 +3493,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const isText = node.kind === 'text'
       const width = node.baseWidth ?? (isText ? TEXT_WIDTH : IMAGE_WIDTH)
       const busy = node.status === 'busy'
+      /** An upscale of this picture is running somewhere else. */
+      const upscaling = props.upscaling === true
       /**
        * How long this card has been generating, in whole seconds. The timer only
        * runs while the card is busy, so idle cards schedule nothing.
@@ -3789,16 +3784,20 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   {
                     type: 'button',
                     className: 'icv-thumb-action',
-                    title: t('upscale.title'),
-                    'aria-label': t('upscale.title'),
+                    'data-busy': upscaling ? 'true' : 'false',
+                    title: upscaling ? t('upscale.running') : t('upscale.title'),
+                    'aria-label': upscaling ? t('upscale.running') : t('upscale.title'),
+                    // Nothing to start while one is in flight, but the badge
+                    // stays so the card still shows it is working.
+                    disabled: upscaling,
                     onPointerDown: (event) => event.stopPropagation(),
                     onClick: (event) => {
                       event.stopPropagation()
-                      props.onUpscale(node)
+                      if (!upscaling) props.onUpscale(node)
                     },
                   },
-                  h(Icon, { name: 'upscale', size: 13 }),
-                  h('span', null, t('upscale.short')),
+                  upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
+                  h('span', null, upscaling ? t('upscale.running') : t('upscale.short')),
                 )
               : null,
             /* The card stays empty until there is a result to show. */
@@ -4027,6 +4026,23 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [gridTarget, setGridTarget] = useState(null)
       /** The card waiting on "spend ¥0.38?" before upscaling; null closes it. */
       const [upscaleTarget, setUpscaleTarget] = useState(null)
+      /**
+       * Cards with an upscale in flight.
+       *
+       * The request itself is invisible by design, which left the board looking
+       * frozen for the half minute the provider takes. These ids let the source
+       * picture show that something is happening.
+       */
+      const [upscalingIds, setUpscalingIds] = useState(() => new Set())
+      /** Forget that a request is in flight; a no-op when it already ended. */
+      const clearUpscaling = useCallback((id) => {
+        setUpscalingIds((current) => {
+          if (!current.has(id)) return current
+          const next = new Set(current)
+          next.delete(id)
+          return next
+        })
+      }, [])
       /** The picture being annotated; null closes the editor. */
       const [annotateTarget, setAnnotateTarget] = useState(null)
       const [expandedNode, setExpandedNode] = useState(null)
@@ -4673,6 +4689,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
            */
           const dropPlaceholder = (message) => {
             if (node?.request === 'upscale' || job.kind === 'upscale') {
+              if (node?.requestFrom !== undefined) clearUpscaling(node.requestFrom)
               if (node !== undefined) removeNode(job.nodeId)
               setNotice(message)
               return true
@@ -4717,6 +4734,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               if (edge.to === job.nodeId) addEdge(edge.from, created.id)
             }
             if (node !== undefined) removeNode(job.nodeId)
+            if (node?.requestFrom !== undefined) clearUpscaling(node.requestFrom)
             setSelectedIds(new Set([created.id]))
             scheduleSave()
             return
@@ -4764,7 +4782,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           })
           scheduleSave()
         },
-        [addEdge, addNode, patchNode, removeNode, scheduleSave, setNotice, t],
+        [addEdge, addNode, clearUpscaling, patchNode, removeNode, scheduleSave, setNotice, t],
       )
 
       /**
@@ -5311,6 +5329,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             status: 'ready',
             history: [],
             request: 'upscale',
+            /** Which card is being upscaled, so its spinner can be cleared. */
+            requestFrom: source.id,
           })
           if (live) addEdge(source.id, placeholder.id)
           scheduleSave()
@@ -5326,6 +5346,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               : docRef.current.edges,
           }
           patchNode(placeholder.id, { status: 'busy' })
+          // Tracked by the source card: that is the one still on screen, so that
+          // is the one that can show something is happening.
+          setUpscalingIds((current) => new Set(current).add(source.id))
           try {
             await requestJson(
               '/jobs',
@@ -5347,6 +5370,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             void pollJobs()
           } catch (caught) {
             removeNode(placeholder.id)
+            clearUpscaling(source.id)
             setNotice(`${t('upscale.failed')}：${errText(caught)}`)
           }
           return placeholder
@@ -5717,6 +5741,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onPreview: setPreview,
                 onCrop: setCropTarget,
                 onUpscale: (entry) => setUpscaleTarget(entry),
+                /** True while this card's picture is being upscaled. */
+                upscaling: upscalingIds.has(node.id),
                 onAsReference: useAsReference,
                 onRequestDelete: setPendingDelete,
                 onDetachReference: removeEdge,

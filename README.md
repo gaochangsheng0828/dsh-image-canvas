@@ -60,9 +60,11 @@ board in the main column.
   for a 4K upscale — same composition, same subject, same light — and the model is
   fixed to `gpt-image-2.5-flare`, so the price is the one the dialog quoted no
   matter what the source card was set to. The source is untouched. While the
-  upscale runs nothing extra appears on the board — the request itself is
-  bookkeeping, not a card — and if it fails the reason shows in the notice bar
-  and nothing is left behind.
+  upscale runs the button on the picture becomes a progress badge — a spinner and
+  "Upscaling", not clickable — so the half minute it takes is visible rather than
+  looking like nothing happened. No extra card appears; the request is
+  bookkeeping. If it fails the reason shows in the notice bar and nothing is left
+  behind.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
   plus six colours, a thickness slider, undo and clear. Clicking the picture
