@@ -585,8 +585,26 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-node{position:absolute;display:flex;flex-direction:column;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);box-shadow:0 6px 22px rgba(0,0,0,.16);cursor:default;box-sizing:border-box}
 .icv-node[data-selected="true"]{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary),0 8px 26px rgba(0,0,0,.2)}
 .icv-node:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
-.icv-node-head{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);cursor:grab;user-select:none;background:var(--dsw-alias-bg-layer-2);border-radius:11px 11px 0 0;min-height:${String(HEAD_HEIGHT)}px;box-sizing:border-box}
-.icv-node-head-title{display:block;min-width:60px;max-width:220px;flex:0 1 auto;margin:-3px -5px;padding:3px 5px;font:inherit;font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);border:1px solid transparent;border-radius:5px;background:transparent;cursor:text;text-overflow:ellipsis}
+.icv-node-head{display:flex;align-items:center;gap:4px;padding:4px 4px 3px 8px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);cursor:grab;user-select:none;background:var(--dsw-alias-bg-layer-2);border-radius:11px 11px 0 0;min-height:${String(HEAD_HEIGHT)}px;box-sizing:border-box}
+/*
+ * The close button lives in the card's top-right corner and the space above it
+ * equals the space to its right.
+ *
+ * It used to be pushed in to the second column ("移动到这里"), which left the
+ * card's corner empty and made the two gaps read as different sizes. It now
+ * sits at the far edge (margin-left:auto) and the header is 3px tall above it.
+ *
+ * Why the odd numbers: the card's 1px border sits outside the header, so 4px of
+ * real space is above a 20px button; the same padding on the right would give
+ * one more pixel, so the wrapper stops 1px short of the padding edge. The
+ * wrapper must also be exactly the button's size — the icon button's own 22px
+ * default would leak 2px around it and undo the measurement. Measured in a
+ * browser harness, not guessed. Only the button moves: the card keeps its full
+ * width and the picture still spans edge to edge.
+ */
+.icv-node-head .icv-node-head-close{display:flex;width:20px;height:20px;flex:none;padding:0;margin-left:auto;margin-right:-1px}
+.icv-node-head .icv-node-head-close .icv-icon-btn{width:20px;height:20px}
+.icv-node-head-title{display:block;min-width:60px;max-width:220px;flex:0 1 auto;margin:-3px -2px;padding:2px 5px;font:inherit;font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);border:1px solid transparent;border-radius:5px;background:transparent;cursor:text;text-overflow:ellipsis}
 .icv-node-head-title:hover{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .icv-node-head-title:focus{outline:none;cursor:text;border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);max-width:260px}
 .icv-node-head:active{cursor:grabbing}
@@ -638,7 +656,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-annotate-size{width:90px;accent-color:var(--dsw-alias-brand-primary)}
 .icv-annotate-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 
-.icv-node-foot{display:flex;align-items:center;gap:4px;padding:7px 9px;flex-wrap:wrap}
+.icv-node-foot{display:flex;align-items:center;gap:4px;padding:5px 9px;flex-wrap:wrap}
 .icv-refs{display:flex;align-items:center;gap:4px;padding:0 9px 7px;flex-wrap:wrap}
 .icv-ref{position:relative;width:34px;height:34px;border-radius:6px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
 .icv-ref img{width:100%;height:100%;object-fit:cover;display:block}
@@ -721,6 +739,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-lightbox-zoom{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:2px;padding:3px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);opacity:.92}
 .icv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .icv-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary)}
+/*
+ * The picture size tucked under the footer icons, not pushed to the far right.
+ *
+ * It used to sit against the right edge, which left a card-wide stretch of
+ * empty bar between the buttons and the numbers; the number read as a caption
+ * of the whole bar instead of of the picture. A 2px left margin keeps it from
+ * touching the last icon, and the gap stays white space rather than a crowd.
+ *
+ * A line-height of 1 makes the box exactly as tall as the glyphs, so the
+ * footer's own align-items:center lands the number on the icons' middle
+ * instead of on a taller default line box.
+ */
+.icv-dims{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1;color:var(--dsw-alias-label-secondary);white-space:nowrap;margin-left:2px}
 .icv-type{white-space:pre-wrap;font-size:12px;line-height:1.6}
 .icv-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .icv-ctxmenu{position:fixed;z-index:90;min-width:196px;padding:5px;border-radius:10px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 16px 44px rgba(0,0,0,.4);display:flex;flex-direction:column;gap:1px}
@@ -3561,18 +3592,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         'div',
         {
           className: 'icv-node-head',
-          /**
-           * The title bar hugs its text instead of spanning the card.
-           *
-           * It used to be as wide as the whole card, which made every node
-           * carry a mostly-empty strip across the top. Rendering only — the
-           * card's own width is untouched, so pictures stay full width.
-           */
-          style: {
-            alignSelf: 'flex-start',
-            borderBottom: 0,
-            borderRadius: '11px 11px 0 0',
-          },
         },
         h(Icon, { name: isText ? 'text' : isAsset ? 'image' : 'sparkleImage', size: 13 }),
         /**
@@ -3606,7 +3625,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         historyIndex.total > 1
           ? h('span', { className: 'icv-chip' }, `${String(historyIndex.index + 1)}/${String(historyIndex.total)}`)
           : null,
-        h(IconButton, { name: 'close', title: t('action.delete'), onClick: () => props.onRequestDelete(node.id) }),
+        h('div', { className: 'icv-node-head-close' }, h(IconButton, {
+          name: 'close',
+          title: t('action.delete'),
+          onClick: () => props.onRequestDelete(node.id),
+        })),
       )
 
       /* ----- text node ----- */
@@ -3760,10 +3783,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             h(IconButton, { name: 'crop', title: t('action.crop'), onClick: () => props.onCrop(node) }),
             h(IconButton, { name: 'upscale', title: t('upscale.title'), onClick: () => props.onUpscale(node) }),
             h(IconButton, { name: 'spark', title: t('action.asReference'), onClick: () => props.onAsReference(node) }),
-            h('div', { className: 'icv-spacer', style: { flex: 1 } }),
+            /* Sits beside the icons — the user reads the size as a caption of
+               the picture, not as a label pinned to the far right. */
             h(
               'span',
-              { className: 'icv-mono' },
+              { className: 'icv-dims' },
               `${String(Math.round(node.width ?? 0))} × ${String(Math.round(node.height ?? 0))}`,
             ),
           ),
