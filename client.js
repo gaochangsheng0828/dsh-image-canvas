@@ -27,6 +27,7 @@ window.__ModuleLoader__.load({
         'action.upload': '上传',
         'action.addNode': '添加节点',
         'action.fit': '适应视图',
+        'action.refresh': '刷新',
         'action.save': '保存',
         'action.export': '导出',
         'action.import': '导入',
@@ -67,6 +68,7 @@ window.__ModuleLoader__.load({
         'status.saving': '保存中…',
         'status.saveFailed': '保存失败',
         'status.generating': '生成中…',
+        'status.refreshing': '刷新中…',
         'status.failed': '失败',
         'status.noKey': '未配置 API Key',
         'prompt.placeholder': '描述你想要生成的画面，@ 引用素材',
@@ -83,6 +85,8 @@ window.__ModuleLoader__.load({
         'node.textPlaceholder': '写点什么，例如某个角色的设定或画面风格',
         'node.image': '图片节点',
         'node.asset': '素材',
+        'node.title': '标题',
+        'node.titleHint': '点击标题可编辑',
         'node.insertFragment': '插入',
         'node.references': '@ 引用素材',
         'label.ratio': '比例',
@@ -147,6 +151,7 @@ window.__ModuleLoader__.load({
         'upscale.confirm': '将消耗约 ¥0.38，是否执行？',
         'upscale.apply': '执行',
         'upscale.running': '正在放大',
+        'upscale.compiling': '正在生成高清图',
         'upscale.noImage': '这张卡片还没有图片',
         'upscale.failed': '高清放大失败',
         'upscale.short': '高清',
@@ -165,6 +170,8 @@ window.__ModuleLoader__.load({
         'settings.saved': '设置已保存',
         'settings.save': '保存设置',
         'settings.clearKey': '清除密钥',
+        'action.refreshFailed': '刷新失败',
+        'notice.refreshed': '已刷新',
         'error.upload': '上传失败',
         'error.generate': '生成失败',
         'error.load': '载入画布失败',
@@ -181,6 +188,7 @@ window.__ModuleLoader__.load({
         'action.upload': 'Upload',
         'action.addNode': 'Add node',
         'action.fit': 'Fit',
+        'action.refresh': 'Refresh',
         'action.save': 'Save',
         'action.export': 'Export',
         'action.import': 'Import',
@@ -214,6 +222,8 @@ window.__ModuleLoader__.load({
         'action.saveAs': 'Save as…',
         'notice.copied': 'Copied to clipboard',
         'notice.copyFailed': 'Copy failed; downloaded instead',
+        'notice.refreshed': 'Refreshed',
+        'action.refreshFailed': 'Refresh failed',
         'action.expand': 'Expand editor',
         'action.apply': 'Apply',
         'status.loading': 'Loading…',
@@ -221,6 +231,7 @@ window.__ModuleLoader__.load({
         'status.saving': 'Saving…',
         'status.saveFailed': 'Save failed',
         'status.generating': 'Generating…',
+        'status.refreshing': 'Refreshing…',
         'status.failed': 'Failed',
         'status.noKey': 'No API key',
         'prompt.placeholder': 'Describe the image you want, @ to reference material',
@@ -237,6 +248,8 @@ window.__ModuleLoader__.load({
         'node.textPlaceholder': 'Write something — a character sheet, or a style note',
         'node.image': 'Image node',
         'node.asset': 'Material',
+        'node.title': 'Title',
+        'node.titleHint': 'Click the title to edit it',
         'node.insertFragment': 'Insert',
         'node.references': '@ Reference material',
         'label.ratio': 'Ratio',
@@ -301,6 +314,7 @@ window.__ModuleLoader__.load({
         'upscale.confirm': 'This will cost about ¥0.38. Continue?',
         'upscale.apply': 'Upscale',
         'upscale.running': 'Upscaling',
+        'upscale.compiling': 'Building the HD picture',
         'upscale.noImage': 'This card has no picture yet',
         'upscale.failed': 'Upscale failed',
         'upscale.short': 'HD',
@@ -572,6 +586,9 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-node[data-selected="true"]{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary),0 8px 26px rgba(0,0,0,.2)}
 .icv-node:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .icv-node-head{display:flex;align-items:center;gap:6px;padding:5px 8px;font-size:11px;color:var(--dsw-alias-label-secondary);border-bottom:1px solid var(--dsw-alias-border-l1);cursor:grab;user-select:none;background:var(--dsw-alias-bg-layer-2);border-radius:11px 11px 0 0;min-height:${String(HEAD_HEIGHT)}px;box-sizing:border-box}
+.icv-node-head-title{display:block;min-width:60px;max-width:220px;flex:0 1 auto;margin:-3px -5px;padding:3px 5px;font:inherit;font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);border:1px solid transparent;border-radius:5px;background:transparent;cursor:text;text-overflow:ellipsis}
+.icv-node-head-title:hover{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
+.icv-node-head-title:focus{outline:none;cursor:text;border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);max-width:260px}
 .icv-node-head:active{cursor:grabbing}
 .icv-node-kind{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .icv-node-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);flex:none}
@@ -645,6 +662,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-history-thumb:hover .icv-history-x{opacity:1}
 .icv-node-error{padding:6px 8px;font-size:11px;line-height:1.5;color:var(--dsw-alias-state-error-primary);background:var(--dsw-alias-bg-layer-2);border-top:1px solid var(--dsw-alias-border-l1);word-break:break-word;max-height:92px;overflow:auto}
 .icv-busy{display:flex;align-items:center;justify-content:center;gap:8px;height:120px;color:var(--dsw-alias-label-secondary);font-size:12px;background:var(--dsw-alias-bg-layer-2)}
+/* An upscale keeps the source picture on screen, blurred, with the spinner on it. */
+.icv-thumb-upscaling{filter:blur(3px) brightness(.78) saturate(.9);transform:scale(1.02);pointer-events:none}
+.icv-upscale-veil{position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--dsw-alias-label-primary);font-size:12px;background:rgba(0,0,0,.28);pointer-events:none;text-align:center;padding:0 16px}
+.icv-upscale-veil-label{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:999px;background:var(--dsw-alias-bg-overlay);box-shadow:0 4px 14px rgba(0,0,0,.32);font-weight:600}
+.icv-upscale-veil-elapsed{font-size:11px;font-weight:400;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .icv-spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--dsw-alias-border-l2);border-top-color:var(--dsw-alias-brand-primary);animation:icv-spin .8s linear infinite;flex:none}
 @keyframes icv-spin{to{transform:rotate(360deg)}}
 .icv-port{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:2px solid var(--dsw-alias-border-l2);cursor:crosshair;z-index:4}
@@ -766,6 +788,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 8v4l3 2',
       sun: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v2.5M12 19.5V22M4.2 4.2 6 6M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8',
       moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z',
+      refresh: 'M20 12a8 8 0 1 1-2.4-5.7M20 3v4.8h-4.8',
       collapseLeft: 'M15 5l-7 7 7 7M4 4v16',
       collapseRight: 'M9 5l7 7-7 7M20 4v16',
       pen: 'M4 20l4-1 9-9a2.1 2.1 0 0 0-3-3l-9 9-1 4zM14.5 6.5l3 3',
@@ -3524,27 +3547,65 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         return () => observer.disconnect()
       }, [node.id, props.registerSize, width, busy, hasImage, isAsset])
 
+      const titleText = isText ? t('node.text') : isAsset ? `${t('node.asset')} ${props.ordinal}` : node.title ?? `${t('node.image')} ${props.ordinal}`
+      /**
+       * What the title field holds while it is being typed in.
+       *
+       * Uncontrolled by design: `defaultValue` seeds it, the typed value lives
+       * here so React never re-applies a stale one, and the document is updated
+       * in place without replacing the card object (see `onRenameTitle`).
+       */
+      const titleValue = typeof node.headTitle === 'string' ? node.headTitle : titleText
+
       const head = h(
         'div',
-        { className: 'icv-node-head' },
+        {
+          className: 'icv-node-head',
+          /**
+           * The title bar hugs its text instead of spanning the card.
+           *
+           * It used to be as wide as the whole card, which made every node
+           * carry a mostly-empty strip across the top. Rendering only — the
+           * card's own width is untouched, so pictures stay full width.
+           */
+          style: {
+            alignSelf: 'flex-start',
+            borderBottom: 0,
+            borderRadius: '11px 11px 0 0',
+          },
+        },
         h(Icon, { name: isText ? 'text' : isAsset ? 'image' : 'sparkleImage', size: 13 }),
-        h(
-          'span',
-          { className: 'icv-node-kind' },
-          // A slice carries the grid position ("图片 2-1") so a wall of tiles
-          // stays readable; everything else keeps the running number.
-          isText
-            ? t('node.text')
-            : isAsset
-              ? `${t('node.asset')} ${props.ordinal}`
-              : node.title ?? `${t('node.image')} ${props.ordinal}`,
-        ),
+        /**
+         * The title is the card's own name and it is editable.
+         *
+         * Slices, upscales and plain pictures all get a name; it is the only
+         * handle a person has on a board of near-identical thumbnails.
+         *
+         * Deliberately uncontrolled, with `defaultValue` and a local store:
+         * a controlled value was re-applied by React right after the editor
+         * that drives it had already reverted it in place, which put the old
+         * text back on every keystroke. The document is written through
+         * `onRenameTitle`, which does not take a copy of the card.
+         */
+        h('input', {
+          className: 'icv-node-head-title',
+          defaultValue: titleValue,
+          title: `${t('node.titleHint')}：${titleText}`,
+          spellCheck: false,
+          'aria-label': t('node.title'),
+          maxLength: 60,
+          onPointerDown: (event) => event.stopPropagation(),
+          onKeyDown: (event) => {
+            event.stopPropagation()
+            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+          },
+          onChange: (event) => props.onRenameTitle(node.id, event.target.value),
+        }),
         busy ? h('span', { className: 'icv-chip icv-chip-warn' }, t('status.generating')) : null,
         !busy && node.status === 'error' ? h('span', { className: 'icv-chip icv-chip-error' }, t('status.failed')) : null,
         historyIndex.total > 1
           ? h('span', { className: 'icv-chip' }, `${String(historyIndex.index + 1)}/${String(historyIndex.total)}`)
           : null,
-        h('div', { style: { flex: 1 } }),
         h(IconButton, { name: 'close', title: t('action.delete'), onClick: () => props.onRequestDelete(node.id) }),
       )
 
@@ -3653,7 +3714,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               },
               hasImage
                 ? h('img', {
-                    className: 'icv-thumb',
+                    className: upscaling ? 'icv-thumb icv-thumb-upscaling' : 'icv-thumb',
                     src: assetUrl(node.assetId),
                     alt: '',
                     draggable: false,
@@ -3661,32 +3722,35 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   })
                 : h('div', { className: 'icv-thumb-empty' }, h(Icon, { name: 'image', size: 34 })),
               /**
-               * The same upscale badge the generation card carries.
+               * While the provider works, the picture blurs in place.
                *
-               * A material card is a picture too, and it is the usual starting
-               * point for an upscale — leaving the badge only on generation
-               * cards hid it exactly where it was most wanted.
+               * The result card appears only when it is ready, so before that
+               * there was nothing on screen saying the request was understood.
+               * The veil is the answer: same picture, out of focus, spinner on
+               * top. The line to the result is drawn once the job lands.
                */
-              hasImage
+              upscaling && !busy
                 ? h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'icv-thumb-action',
-                      'data-busy': upscaling ? 'true' : 'false',
-                      title: upscaling ? t('upscale.running') : t('upscale.title'),
-                      'aria-label': upscaling ? t('upscale.running') : t('upscale.title'),
-                      disabled: upscaling,
-                      onPointerDown: (event) => event.stopPropagation(),
-                      onClick: (event) => {
-                        event.stopPropagation()
-                        if (!upscaling) props.onUpscale(node)
-                      },
-                    },
-                    upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
-                    h('span', null, upscaling ? `${t('upscale.running')} ${String(upscaleSeconds)}s` : t('upscale.short')),
+                    'div',
+                    { className: 'icv-upscale-veil', role: 'status', 'aria-live': 'polite' },
+                    h(
+                      'div',
+                      { className: 'icv-upscale-veil-label' },
+                      h('span', { className: 'icv-spin' }),
+                      h('span', null, t('upscale.running')),
+                      h('span', { className: 'icv-upscale-veil-elapsed' }, `${String(upscaleSeconds)}s`),
+                    ),
+                    h('span', { className: 'icv-upscale-veil-elapsed' }, t('upscale.compiling')),
                   )
                 : null,
+              /**
+               * The upscale button is deliberately not drawn here.
+               *
+               * A material card already carries it in the footer below; two
+               * entry points for one action just made the picture look busy.
+               * While a request runs the answer is the blur on the picture.
+               */
+              null,
             ),
           ),
           h(
@@ -3788,7 +3852,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 )
               : hasImage
                 ? h('img', {
-                    className: 'icv-thumb',
+                    className: upscaling ? 'icv-thumb icv-thumb-upscaling' : 'icv-thumb',
                     src: assetUrl(node.assetId),
                     alt: '',
                     draggable: false,
@@ -3800,33 +3864,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     h(Icon, { name: 'image', size: 34 }),
                     hasImage ? null : h('div', null, t('prompt.placeholder')),
                   ),
-            /**
-             * Upscale sits on the picture itself.
-             *
-             * It used to live only in the footer, where a narrow card pushed it
-             * out of sight — the button existed but could not be found. On the
-             * image it is always in the same place, whatever the footer does.
-             */
-            hasImage && !busy
+            /* Blur while the provider works, the same as a material card. */
+            upscaling && !busy
               ? h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'icv-thumb-action',
-                    'data-busy': upscaling ? 'true' : 'false',
-                    title: upscaling ? t('upscale.running') : t('upscale.title'),
-                    'aria-label': upscaling ? t('upscale.running') : t('upscale.title'),
-                    // Nothing to start while one is in flight, but the badge
-                    // stays so the card still shows it is working.
-                    disabled: upscaling,
-                    onPointerDown: (event) => event.stopPropagation(),
-                    onClick: (event) => {
-                      event.stopPropagation()
-                      if (!upscaling) props.onUpscale(node)
-                    },
-                  },
-                  upscaling ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'upscale', size: 13 }),
-                  h('span', null, upscaling ? `${t('upscale.running')} ${String(upscaleSeconds)}s` : t('upscale.short')),
+                  'div',
+                  { className: 'icv-upscale-veil', role: 'status', 'aria-live': 'polite' },
+                  h(
+                    'div',
+                    { className: 'icv-upscale-veil-label' },
+                    h('span', { className: 'icv-spin' }),
+                    h('span', null, t('upscale.running')),
+                    h('span', { className: 'icv-upscale-veil-elapsed' }, `${String(upscaleSeconds)}s`),
+                  ),
+                  h('span', { className: 'icv-upscale-veil-elapsed' }, t('upscale.compiling')),
                 )
               : null,
             /* The card stays empty until there is a result to show. */
@@ -4307,6 +4357,26 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         [scheduleSave],
       )
 
+      /**
+       * Rename a card from its title field.
+       *
+       * Unlike `patchNode` this never copies the card: it sets `title` (the
+       * name) and `headTitle` (what the field shows) on the live object and
+       * leaves the document alone, so React has nothing new to render and the
+       * keystroke is not undone. A cleared name falls back to the default label
+       * the next time the card is drawn from scratch.
+       */
+      const renameTitle = useCallback(
+        (id, value) => {
+          const node = docRef.current.nodes.find((entry) => entry.id === id)
+          if (node === undefined) return
+          node.title = value
+          node.headTitle = value
+          scheduleSave()
+        },
+        [scheduleSave],
+      )
+
       const addNode = useCallback(
         (node) => {
           setDoc((current) => ({ ...current, nodes: [...current.nodes, node] }))
@@ -4712,14 +4782,28 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           /**
            * A failed upscale leaves nothing behind.
            *
-           * Its card was a hidden placeholder, so there is nowhere sensible to
+           * Its card is a hidden placeholder, so there is nowhere sensible to
            * show an error and nothing for the user to retry on — say what
-           * happened in the notice bar and take the placeholder away.
+           * happened in the notice bar, take the placeholder away and lift the
+           * blur off the source picture.
+           *
+           * Either side of the pair identifies the other: the job carries the
+           * placeholder's `nodeId` to `applyJob`, and the placeholder carries
+           * `requestFrom`. When the placeholder is already gone, the job is
+           * looked up in the live document, which still knows its source.
            */
           const dropPlaceholder = (message) => {
             if (node?.request === 'upscale' || job.kind === 'upscale') {
-              if (node?.requestFrom !== undefined) clearUpscaling(node.requestFrom)
+              const sourceId = node?.requestFrom ?? docRef.current.nodes.find((entry) => entry.id === job.nodeId)?.requestFrom
+              if (typeof sourceId === 'string') clearUpscaling(sourceId)
               if (node !== undefined) removeNode(job.nodeId)
+              /**
+               * A card that never reached React still has to leave the stored
+               * copy. `removeNode` cannot do it through a re-render, and a save
+               * queued before the removal may still be carrying the card — so
+               * the removal is written straight away.
+               */
+              if (node === undefined) scheduleSave()
               setNotice(message)
               return true
             }
@@ -4745,11 +4829,24 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // prompt — and the placeholder is removed.
           if (job.kind === 'upscale') {
             const anchor = node ?? { x: 0, y: 0, baseWidth: IMAGE_WIDTH }
+            /**
+             * The source is linked the moment the picture exists.
+             *
+             * Nothing is drawn before that: while the request runs there is no
+             * card and no line, only the source picture blurred in place. A
+             * line to nothing on the board would read as a broken result, so
+             * the card and its edge land together.
+             */
+            const from = node?.requestFrom
+            const hasSource = typeof from === 'string' && docRef.current.nodes.some((entry) => entry.id === from)
+            const placedAt = hasSource
+              ? docRef.current.nodes.find((entry) => entry.id === from)
+              : anchor
             const created = addNode({
               id: newId('ast'),
               kind: 'asset',
-              x: Math.round(anchor.x + (anchor.baseWidth ?? IMAGE_WIDTH) + 120),
-              y: Math.round(anchor.y),
+              x: Math.round(placedAt.x + (placedAt.baseWidth ?? IMAGE_WIDTH) + 120),
+              y: Math.round(placedAt.y),
               baseWidth: IMAGE_WIDTH,
               assetId: first.id,
               width: first.width,
@@ -4758,10 +4855,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               status: 'ready',
               title: `${t('upscale.title')} · ${String(first.width)}×${String(first.height)}`,
             })
-            // Keep the relationship the placeholder had with the source.
-            for (const edge of docRef.current.edges) {
-              if (edge.to === job.nodeId) addEdge(edge.from, created.id)
-            }
+            if (hasSource) addEdge(from, created.id)
             if (node !== undefined) removeNode(job.nodeId)
             if (node?.requestFrom !== undefined) clearUpscaling(node.requestFrom)
             setSelectedIds(new Set([created.id]))
@@ -5206,6 +5300,45 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         void flush()
       }, [flush])
 
+      /* ----- reload ----- */
+
+      /**
+       * Pull the board back from the Host and catch up on anything it finished.
+       *
+       * Two situations need this and neither had a way out before: work that
+       * finished while the window was away (a slow upscale can take five
+       * minutes, and a closed panel collects it only on its next mount), and a
+       * page that started reading the Host before another page wrote to it.
+       *
+       * Whatever is on screen is written first, so a pending edit is not lost,
+       * and only the document is replaced — the camera, the selection and any
+       * open dialog stay where the user put them.
+       */
+      const [refreshing, setRefreshing] = useState(false)
+      const refreshBoard = useCallback(async () => {
+        if (refreshing) return
+        setRefreshing(true)
+        try {
+          if (loadedOk.current) await flush()
+          const board = await requestJson('/state', { method: 'GET' }, 30_000)
+          const nodes = Array.isArray(board?.nodes) ? board.nodes.map(migrateNode) : []
+          setDoc((current) => ({ ...current, nodes, edges: Array.isArray(board?.edges) ? board.edges : [] }))
+          // A selection pointing at a card that is gone must not linger.
+          setSelectedIds((current) => {
+            const alive = new Set(nodes.map((node) => node.id))
+            const kept = new Set([...current].filter((id) => alive.has(id)))
+            return kept.size === current.size ? current : kept
+          })
+          // A job may have finished since this page last looked.
+          void pollJobs()
+          setNotice(t('notice.refreshed'))
+        } catch (caught) {
+          setNotice(`${t('action.refreshFailed')}：${errText(caught)}`)
+        } finally {
+          setRefreshing(false)
+        }
+      }, [flush, pollJobs, refreshing, t])
+
       /* ----- crop ----- */
 
       /**
@@ -5342,10 +5475,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       /**
        * Upscale a card into a new card, then generate it.
        *
-       * The new card is created first and linked to the source, so the board
-       * shows what is being worked on — and if the generation fails the card is
-       * still there with its prompt, ready to retry. The size follows the
-       * source's own aspect ratio: only the longest edge is pinned.
+       * Nothing is drawn while it runs: no second card and no line. The source
+       * picture blurs in place instead, and the result card plus its edge to
+       * the source land together when the job reports back — a line drawn to a
+       * card that does not exist yet only made the board look unfinished. The
+       * size follows the source's own aspect ratio: only the longest edge is
+       * pinned.
        */
       const runUpscale = useCallback(
         async (source) => {
@@ -5360,7 +5495,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
            * Upscaling needs a card for the job to report against, but the person
            * asked for a picture, not another prompt box — so this one is hidden
            * from view by being marked as a request and is replaced by a plain
-           * picture card the moment the result lands.
+           * picture card the moment the result lands. It is not linked to the
+           * source: the edge is added with the result.
            */
           const placeholder = addNode({
             id: newId('img'),
@@ -5375,10 +5511,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             status: 'ready',
             history: [],
             request: 'upscale',
-            /** Which card is being upscaled, so its spinner can be cleared. */
+            /** Which card is being upscaled, so its blur can be lifted. */
             requestFrom: source.id,
           })
-          if (live) addEdge(source.id, placeholder.id)
           scheduleSave()
           // `generate` reads the document, so the card has to be in it first.
           // Writing it into the ref here — rather than waiting for the next
@@ -5387,11 +5522,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           docRef.current = {
             ...docRef.current,
             nodes: [...docRef.current.nodes, placeholder],
-            edges: live
-              ? [...docRef.current.edges, { id: newId('edge'), from: source.id, to: placeholder.id }]
-              : docRef.current.edges,
           }
           patchNode(placeholder.id, { status: 'busy' })
+          /* The document above bypassed React, so the debounced save would
+             still carry the version without the placeholder. Write it now. */
+          scheduleSave()
           // Tracked by the source card: that is the one still on screen, so that
           // is the one that can show something is happening.
           setUpscalingIds((current) => new Set(current).add(source.id))
@@ -5421,7 +5556,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           }
           return placeholder
         },
-        [addEdge, addNode, patchNode, pollJobs, removeNode, scheduleSave, t, toWorldFromCentre],
+        [addNode, patchNode, pollJobs, removeNode, scheduleSave, t, toWorldFromCentre],
       )
 
       /* ----- keyboard ----- */
@@ -5564,6 +5699,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h(Button, { icon: 'plus', onClick: () => setAddMenu({ x: 12, y: 12, world: toWorldFromCentre() }) }, t('action.addNode')),
           h(Button, { icon: 'upload', onClick: () => fileRef.current?.click() }, t('action.upload')),
           h(Button, { icon: 'fit', onClick: fitView }, t('action.fit')),
+          /**
+           * Pull the board and any finished work back from the Host.
+           *
+           * Work runs on the Host, so a picture can finish while this page is
+           * open and nothing here would know. This is the way to look again.
+           */
+          h(
+            Button,
+            { icon: 'refresh', onClick: () => void refreshBoard(), disabled: refreshing || !loaded },
+            refreshing ? t('status.refreshing') : t('action.refresh'),
+          ),
           h('div', { className: 'icv-spacer' }),
           saveState === 'saved' ? h('span', { className: 'icv-chip icv-chip-ok' }, t('status.saved')) : null,
           saveState === 'saving' ? h('span', { className: 'icv-chip' }, t('status.saving')) : null,
@@ -5783,6 +5929,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onResize: beginResize,
                 onLinkStart: beginLink,
                 onPatch: patchNode,
+                onRenameTitle: renameTitle,
                 onGenerate: generate,
                 onPreview: setPreview,
                 onCrop: setCropTarget,

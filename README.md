@@ -50,21 +50,23 @@ board in the main column.
   card, labelled with its position (`图片 2-1`), placed in the same reading order
   and linked back to the source. The source is never modified: slicing fans a
   picture out, it does not trim it.
-- **Upscale.** An **HD** button sits on the picture itself, bottom-right (the
-  context menu offers it too). It asks first — the dialog names the cost and the
-  output size — then runs the upscale and drops the result on the board as a
-  **plain picture card**, the same kind an upload makes: a picture and no prompt
-  box.
+- **Upscale.** The **HD** button lives in the card's footer, once per card (the
+  context menu offers it too), so a material card never shows two of them. It
+  asks first — the dialog names the cost and the output size — then runs the
+  upscale and drops the result on the board as a **plain picture card**, the same
+  kind an upload makes: a picture and no prompt box.
   The output keeps the source's aspect ratio with the longest edge pinned to
   1360 px, so a tall picture stays tall and a wide one stays wide. The prompt asks
   for a 4K upscale — same composition, same subject, same light — and the model is
   fixed to `gpt-image-2.5-flare`, so the price is the one the dialog quoted no
-  matter what the source card was set to. The source is untouched. While the
-  upscale runs the button on the picture becomes a progress badge — a spinner and
-  "Upscaling", not clickable — so the half minute it takes is visible rather than
-  looking like nothing happened. No extra card appears; the request is
-  bookkeeping. If it fails the reason shows in the notice bar and nothing is left
-  behind.
+  matter what the source card was set to. The source is untouched.
+  **While it runs, the picture you clicked blurs in place** and a spinner with
+  "Upscaling 12s" sits in the middle of it — the seconds tick, so you can tell a
+  slow request from a dead one. Nothing else appears: no second card, and **no
+  line**. When the result lands, its card and the line to the source arrive
+  **together**, both selected, and the source unblurs. If it fails the source
+  unblurs, the reason shows in the notice bar, and nothing is left on disk —
+  including the case where the request fails the instant it is sent.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
   plus six colours, a thickness slider, undo and clear. Clicking the picture
@@ -79,6 +81,16 @@ board in the main column.
   **Done** bakes the picture and its marks into a new PNG at the picture's own
   resolution and **adds it to the board as its own card**, linked back to the
   one it came from; the source keeps its pixels and its history.
+- **Cards have a title you can rename.** The title bar is only as wide as its
+  words; click it, type, then press Enter or Tab (Esc puts it back). The picture
+  still spans the full width of the card. Renaming writes the card's `title`;
+  clearing it falls back to the default name on the next redraw.
+- **Refresh.** **Refresh** sits next to **Fit**. It flushes anything unsaved
+  first, then pulls the board from the Host and swaps in the cards and lines —
+  **the view stays put**: no jump, no lost selection, no closed dialog reopened.
+  It also asks the Host for finished jobs once, which is the handiest fix when a
+  long generation finished but the page never reacted. Ids that no longer exist
+  drop out of the selection, and the notice bar says "Refreshed".
 - **Save and export.** Every change is saved about half a second after you stop
   editing. **Save** forces it immediately, **Export** downloads the board as a
   JSON document, and **Import** puts such a document back on the canvas.
