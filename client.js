@@ -90,6 +90,7 @@ window.__ModuleLoader__.load({
         'node.insertFragment': '插入',
         'node.references': '@ 引用素材',
         'label.ratio': '比例',
+        'ratio.auto': '自动',
         'label.resolution': '分辨率',
         'label.count': '张数',
         'label.model': '模型',
@@ -253,6 +254,7 @@ window.__ModuleLoader__.load({
         'node.insertFragment': 'Insert',
         'node.references': '@ Reference material',
         'label.ratio': 'Ratio',
+        'ratio.auto': 'Auto',
         'label.resolution': 'Resolution',
         'label.count': 'Count',
         'label.model': 'Model',
@@ -352,8 +354,13 @@ window.__ModuleLoader__.load({
      * roughly 2048 px. Every pair here is a size this endpoint has been known to
      * take, so the picker never offers a combination it cannot send.
      */
-    const RATIOS = ['1:1', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3']
+    const AUTO_RATIO = 'auto'
+    const RATIOS = ['1:1', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '2:1', '1:2', '21:9']
+    /** Every choice in the ratio picker: automatic first, then the fixed presets. */
+    const RATIO_OPTIONS = [AUTO_RATIO, ...RATIOS]
     const RESOLUTIONS = ['1K', '2K']
+    /** The ratio a new card starts on. */
+    const DEFAULT_RATIO = '1:1'
     const RATIO_BASE = {
       '1:1': [1024, 1024],
       '4:3': [1360, 1020],
@@ -364,10 +371,19 @@ window.__ModuleLoader__.load({
       '9:16': [768, 1360],
       '3:2': [1360, 908],
       '2:3': [908, 1360],
+      '2:1': [1360, 680],
+      '1:2': [680, 1360],
+      // Ultrawide, kept on the same 1360 long edge as the other presets so one
+      // resolution step means the same thing across the row: 1360x583 is what
+      // a 21:9 frame actually measures, where a rounded 1360x580 would drift.
+      '21:9': [1360, 583],
     }
 
     /** Turn the ratio/resolution pickers into the `WxH` the provider wants. */
     function sizeFor(ratio, resolution) {
+      // Auto is a provider value, not a pixel pair: it lets the model pick the
+      // frame itself, so there is no resolution to apply to it.
+      if (ratio === AUTO_RATIO) return AUTO_RATIO
       const base = RATIO_BASE[ratio]
       if (base === undefined) return ''
       if (resolution !== '2K') return `${String(base[0])}x${String(base[1])}`
@@ -377,6 +393,7 @@ window.__ModuleLoader__.load({
 
     /** Recover a picker pair from a stored `size` string. */
     function pickersFrom(size) {
+      if (size === AUTO_RATIO) return { ratio: AUTO_RATIO, resolution: '1K' }
       if (typeof size !== 'string') return { ratio: '1:1', resolution: '1K' }
       const match = /^(\d+)x(\d+)$/u.exec(size)
       if (match === null) return { ratio: '1:1', resolution: '1K' }
@@ -426,6 +443,17 @@ window.__ModuleLoader__.load({
      * be set to would silently change both the result and the bill.
      */
     const UPSCALE_MODEL = 'gpt-image-2.5-flare'
+
+    /**
+     * The model a brand-new image card starts on.
+     *
+     * The Host has the same constant; it is repeated here so a fresh card shows
+     * and sends the intended model even before `/settings` has answered, and so
+     * the picker never quietly displays an unrelated entry simply because the
+     * catalogue happens to list it first. The Host validates this against the
+     * live catalogue, so an obsolete name cannot reach the provider.
+     */
+    const DEFAULT_MODEL = 'gpt-image-2.5-flare'
 
     const MIN_ZOOM = 0.08
     const MAX_ZOOM = 4
@@ -2167,6 +2195,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       { id: '9:16', value: 9 / 16 },
       { id: '3:2', value: 3 / 2 },
       { id: '2:3', value: 2 / 3 },
+      { id: '2:1', value: 2 },
+      { id: '1:2', value: 1 / 2 },
+      { id: '21:9', value: 21 / 9 },
     ]
 
     function Cropper({ node, t, onClose, onApply }) {
@@ -2522,10 +2553,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   value: defaultSize,
                   onChange: (event) => setDefaultSize(event.target.value),
                 },
-                ...RATIOS.flatMap((ratio) =>
-                  RESOLUTIONS.map((resolution) =>
-                    h('option', { key: `${ratio}-${resolution}`, value: sizeFor(ratio, resolution) }, `${ratio} · ${resolution}`),
-                  ),
+                ...RATIO_OPTIONS.flatMap((ratio) =>
+                  ratio === AUTO_RATIO
+                    ? [h('option', { key: AUTO_RATIO, value: AUTO_RATIO }, t('ratio.auto'))]
+                    : RESOLUTIONS.map((resolution) =>
+                        h(
+                          'option',
+                          { key: `${ratio}-${resolution}`, value: sizeFor(ratio, resolution) },
+                          `${ratio} · ${resolution}`,
+                        ),
+                      ),
                 ),
               ),
             ),
@@ -3391,7 +3428,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 t('label.noModel'),
               )
             }
-            const current = node.model ?? options[0]?.value ?? ''
+            /*
+             * A new card stores no model, and an empty string is not a missing
+             * value to `??`, so the select used to fall back to whatever the
+             * catalogue listed first — an unrelated model, silently. Empty now
+             * means "the default", and the default is what the picker shows.
+             */
+            const current =
+              typeof node.model === 'string' && node.model !== ''
+                ? node.model
+                : (options.find((entry) => entry.value === DEFAULT_MODEL)?.value ?? options[0]?.value ?? '')
             return h(
               'select',
               {
@@ -3414,7 +3460,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               'aria-label': t('label.ratio'),
               onChange: (event) => onPatch(node.id, { size: sizeFor(event.target.value, pickersFrom(node.size).resolution) }),
             },
-            ...RATIOS.map((ratio) => h('option', { key: ratio, value: ratio }, ratio)),
+            ...RATIO_OPTIONS.map((ratio) =>
+              h('option', { key: ratio, value: ratio }, ratio === AUTO_RATIO ? t('ratio.auto') : ratio),
+            ),
           ),
           h(
             'div',
@@ -3425,8 +3473,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 {
                   type: 'button',
                   key: resolution,
-                  className: `icv-btn${parsed.resolution === resolution ? ' icv-btn-primary' : ' icv-btn-ghost'}`,
+                  className: `icv-btn${parsed.ratio !== AUTO_RATIO && parsed.resolution === resolution ? ' icv-btn-primary' : ' icv-btn-ghost'}`,
                   style: { height: '20px', padding: '0 6px', fontSize: '10px', border: 0 },
+                  disabled: parsed.ratio === AUTO_RATIO,
                   onClick: () => onPatch(node.id, { size: sizeFor(parsed.ratio, resolution) }),
                 },
                 resolution,
@@ -5113,8 +5162,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           y: Math.round(point.y),
           baseWidth: IMAGE_WIDTH,
           prompt: '',
-          model: '',
-          size: sizeFor('1:1', '1K'),
+          // A new card starts on the default model, not on an empty value the
+          // picker would have to guess at (see DEFAULT_MODEL).
+          model: DEFAULT_MODEL,
+          size: sizeFor(DEFAULT_RATIO, '1K'),
           count: 1,
           status: 'ready',
           history: [],

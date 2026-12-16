@@ -124,6 +124,8 @@ page, so the stored secret never travels back.
 
 The default base URL is `https://sub-proxy-us.65535.space` with the model
 `gpt-image-2.5-flare`; point it at your own service if you use a different one.
+A new card starts on that model, so the picker shows it rather than whichever
+entry the catalogue happens to list first.
 
 ## Generation runs on the Host
 
@@ -151,8 +153,14 @@ Host as soon as it loads, whether or not any card says busy.
 - Image references are sent as `image` (one) or `image[]` (several) form fields,
   which is the conventional shape of the OpenAI edits endpoint. A provider with a
   different contract needs its own adapter.
-- The ratio/resolution pickers send only sizes this endpoint accepts; `2K` means
-  the long edge at roughly 2048 px.
+- The ratio picker offers **Auto** first — the provider then chooses the frame
+  from the prompt (the resolution buttons are off, because Auto has no 1K/2K
+  step). After it come twelve fixed ratios — `1:1`, `4:3`, `3:4`, `4:5`, `5:4`,
+  `16:9`, `9:16`, `3:2`, `2:3`, `2:1`, `1:2` and `21:9` — each sent as the exact
+  `WxH` this endpoint accepts; `2K` means the long edge at roughly 2048 px.
+  `2:1` at `1K` is 1360×680, `1:2` is 680×1360, and the ultrawide `21:9` keeps
+  the same 1360 px long edge (1360×583 at `1K`). The same ratios, `2:1` and
+  `1:2` included, appear in the crop dialog's presets; Auto is not a crop shape.
 - A board saved by an earlier version used a separate generation node; on load
   those become image nodes with their prompt, size and history intact. A node that
   only ever held an uploaded picture becomes a material node.
