@@ -19,10 +19,18 @@ window.__ModuleLoader__.load({
 
     const NS = 'image-canvas'
     const API = '/image-canvas'
+    /** This plugin's tab type in the right sidebar (one per implementation). */
+    const RIGHT_TAB_ID = 'dsh-image-canvas'
+    const RIGHT_TAB_KIND = 'image-canvas'
+    /** The panel that last received a pointer gesture, so only it handles a body-wide paste. */
+    let lastCanvasPanel = ''
+    /** How many CanvasPanel instances are mounted right now. */
+    let canvasPanelCount = 0
 
     const DICT = {
       zh: {
         'panel.title': '简单画布',
+        'panel.guideDescription': '在右侧栏中打开简单画布',
         'panel.hint': '拖动空白处平移 · 滚轮缩放 · 双击空白处添加节点',
         'action.upload': '上传',
         'action.addNode': '添加节点',
@@ -92,6 +100,18 @@ window.__ModuleLoader__.load({
         'label.ratio': '比例',
         'ratio.auto': '自动',
         'label.resolution': '分辨率',
+        'label.quality': '质量',
+        'label.complexity': '复杂度',
+  'option.default': '默认',
+        'option.low': '低',
+        'option.medium': '中',
+        'option.high': '高',
+        'option.xhigh': '超高',
+        'option.max': '最高',
+        'thinking.minimal': '最少',
+        'thinking.label': '思考强度',
+        'resolution.generic': '具体像素由模型决定',
+        'resolution.autoHint': '自动比例：具体像素由模型按提示词决定',
         'label.count': '张数',
         'label.model': '模型',
         'label.noModel': '未配置模型',
@@ -185,6 +205,7 @@ window.__ModuleLoader__.load({
       },
       en: {
         'panel.title': 'Simple canvas',
+        'panel.guideDescription': 'Open the simple canvas in the right sidebar',
         'panel.hint': 'Drag empty space to pan · scroll to zoom · double-click empty space to add a node',
         'action.upload': 'Upload',
         'action.addNode': 'Add node',
@@ -256,6 +277,18 @@ window.__ModuleLoader__.load({
         'label.ratio': 'Ratio',
         'ratio.auto': 'Auto',
         'label.resolution': 'Resolution',
+        'label.quality': 'Quality',
+        'label.complexity': 'Complexity',
+        'option.default': 'Default',
+        'option.low': 'Low',
+        'option.medium': 'Medium',
+        'option.high': 'High',
+        'option.xhigh': 'XHigh',
+        'option.max': 'Max',
+        'thinking.minimal': 'Minimal',
+        'thinking.label': 'Thinking strength',
+        'resolution.generic': 'exact pixels depend on the model',
+        'resolution.autoHint': 'Auto ratio: pixels depend on the prompt',
         'label.count': 'Count',
         'label.model': 'Model',
         'label.noModel': 'No model',
@@ -350,17 +383,20 @@ window.__ModuleLoader__.load({
     /**
      * Ratios and resolutions the provider really accepts.
      *
-     * The third-party proxy takes a literal `WxH`; `2K` means the long edge at
-     * roughly 2048 px. Every pair here is a size this endpoint has been known to
-     * take, so the picker never offers a combination it cannot send.
+     * `size` carries the ratio (or `auto`), and `resolution` is sent as its own
+     * field. That is why Auto changes only the ratio and never the resolution.
+     * 4K is offered for models known to take it; the rest keep the tiers this
+     * canvas already used. The pixel table is only for reading older boards
+     * that stored a literal `WxH`.
      */
     const AUTO_RATIO = 'auto'
     const RATIOS = ['1:1', '4:3', '3:4', '4:5', '5:4', '16:9', '9:16', '3:2', '2:3', '2:1', '1:2', '21:9']
     /** Every choice in the ratio picker: automatic first, then the fixed presets. */
     const RATIO_OPTIONS = [AUTO_RATIO, ...RATIOS]
-    const RESOLUTIONS = ['1K', '2K']
+    const RESOLUTIONS = ['1K', '2K', '4K']
     /** The ratio a new card starts on. */
     const DEFAULT_RATIO = '1:1'
+    const DEFAULT_RESOLUTION = '1K'
     const RATIO_BASE = {
       '1:1': [1024, 1024],
       '4:3': [1360, 1020],
@@ -379,24 +415,12 @@ window.__ModuleLoader__.load({
       '21:9': [1360, 583],
     }
 
-    /** Turn the ratio/resolution pickers into the `WxH` the provider wants. */
-    function sizeFor(ratio, resolution) {
-      // Auto is a provider value, not a pixel pair: it lets the model pick the
-      // frame itself, so there is no resolution to apply to it.
-      if (ratio === AUTO_RATIO) return AUTO_RATIO
-      const base = RATIO_BASE[ratio]
-      if (base === undefined) return ''
-      if (resolution !== '2K') return `${String(base[0])}x${String(base[1])}`
-      const scale = 2
-      return `${String(base[0] * scale)}x${String(base[1] * scale)}`
-    }
-
     /** Recover a picker pair from a stored `size` string. */
     function pickersFrom(size) {
-      if (size === AUTO_RATIO) return { ratio: AUTO_RATIO, resolution: '1K' }
-      if (typeof size !== 'string') return { ratio: '1:1', resolution: '1K' }
+      if (size === AUTO_RATIO) return { ratio: AUTO_RATIO, resolution: DEFAULT_RESOLUTION }
+      if (typeof size !== 'string') return { ratio: DEFAULT_RATIO, resolution: DEFAULT_RESOLUTION }
       const match = /^(\d+)x(\d+)$/u.exec(size)
-      if (match === null) return { ratio: '1:1', resolution: '1K' }
+      if (match === null) return { ratio: DEFAULT_RATIO, resolution: DEFAULT_RESOLUTION }
       const width = Number(match[1])
       const height = Number(match[2])
       const ratio = RATIOS.reduce((best, entry) => {
@@ -405,7 +429,98 @@ window.__ModuleLoader__.load({
         return distance < best.distance ? { entry, distance } : best
       }, { entry: '1:1', distance: Infinity }).entry
       const [w, hgt] = RATIO_BASE[ratio]
-      return { ratio, resolution: width > w * 1.5 || height > hgt * 1.5 ? '2K' : '1K' }
+      return { ratio, resolution: width > w * 1.5 || height > hgt * 1.5 ? '2K' : DEFAULT_RESOLUTION }
+    }
+
+    /** A node's ratio token, reading an older literal `WxH` size if needed. */
+    function ratioOfNode(node) {
+      if (typeof node?.size === 'string') {
+        if (RATIO_OPTIONS.includes(node.size)) return node.size
+        if (/^\d+x\d+$/u.test(node.size)) return pickersFrom(node.size).ratio
+      }
+      return DEFAULT_RATIO
+    }
+
+    /** A node's resolution tier, reading an older literal `WxH` size if needed. */
+    function resolutionOfNode(node) {
+      if (typeof node?.resolution === 'string' && RESOLUTIONS.includes(node.resolution)) return node.resolution
+      if (typeof node?.size === 'string' && /^\d+x\d+$/u.test(node.size)) return pickersFrom(node.size).resolution
+      return DEFAULT_RESOLUTION
+    }
+
+    /** 4K is offered only on the model families that accepted it upstream. */
+    function supports4K(model) {
+      const text = typeof model === 'string' ? model : ''
+      return text.startsWith('gemini-') || (text.startsWith('gpt-image-') && text !== 'gpt-image-2-n')
+    }
+
+    /** The tier to send: a stored 4K on a model without it is sent as 2K. */
+    function resolutionForModel(node, model) {
+      const wanted = resolutionOfNode(node)
+      return wanted === '4K' && !supports4K(model) ? '2K' : wanted
+    }
+
+    /** Models verified to take the ratio + resolution pair; others keep a literal W×H. */
+    const RATIO_PAIR_MODELS = new Set([
+      'gemini-nano-banana-3',
+      'gemini-nano-banana-2.1',
+      'gemini-3-pro-image',
+      'gemini-3.1-flash-image',
+      'gpt-image-2',
+      'gpt-image-2.5',
+      'gpt-image-2.5-flare',
+      'gpt-image-2.5-sunburst',
+      'gpt-image-2.6-flare',
+      'gpt-image-2.6-sunburst',
+    ])
+
+    function usesRatioPair(model) {
+      return typeof model === 'string' && RATIO_PAIR_MODELS.has(model)
+    }
+
+    /** GPT image models that accept `quality`; the `-n` channel is known not to. */
+    function hasQuality(model) {
+      return typeof model === 'string' && model.startsWith('gpt-image-') && model !== 'gpt-image-2-n'
+    }
+
+    /** The `WxH` that an older model expects, from the ratio/resolution pickers. */
+    function pixelSize(ratio, resolution) {
+      if (ratio === AUTO_RATIO) return AUTO_RATIO
+      const base = RATIO_BASE[ratio]
+      if (base === undefined) return ''
+      const scale = resolution === '4K' ? 4 : resolution === '2K' ? 2 : 1
+      return `${String(base[0] * scale)}x${String(base[1] * scale)}`
+    }
+
+    /**
+     * Exact pixels each tier produces for a ratio, as measured against this
+     * provider. Only the two model families the canvas exposes tiers for have
+     * a table; anything else says the model decides.
+     */
+    const PIXELS_NB3 = {
+      '1K': { '1:1': '1024×1024', '4:3': '1152×864', '3:4': '864×1152', '4:5': '895×1120', '5:4': '1120×895', '16:9': '1344×756', '9:16': '756×1344', '3:2': '1248×832', '2:3': '832×1248', '2:1': '1344×756', '1:2': '756×1344', '21:9': '1493×640' },
+      '2K': { '1:1': '2048×2048', '4:3': '2336×1752', '3:4': '1752×2336', '4:5': '1817×2272', '5:4': '2272×1817', '16:9': '2720×1530', '9:16': '1530×2720', '3:2': '2496×1664', '2:3': '1664×2496', '2:1': '2720×1530', '1:2': '1530×2720', '21:9': '3061×1312' },
+      '4K': { '1:1': '4096×4096', '4:3': '4672×3504', '3:4': '3504×4672', '4:5': '3634×4544', '5:4': '4544×3634', '16:9': '5440×3060', '9:16': '3060×5440', '3:2': '4992×3328', '2:3': '3328×4992', '2:1': '5440×3060', '1:2': '3060×5440', '21:9': '6122×2624' },
+    }
+    const PIXELS_GPT = {
+      '1K': { '1:1': '1024×1024', '4:3': '1200×896', '3:4': '896×1200', '4:5': '928×1152', '5:4': '1152×928', '16:9': '1376×768', '9:16': '768×1376', '3:2': '1536×1024', '2:3': '1024×1536', '2:1': '1024×512', '1:2': '512×1024', '21:9': '1568×672' },
+      '2K': { '1:1': '2048×2048', '4:3': '2400×1792', '3:4': '1792×2400', '4:5': '1856×2304', '5:4': '2304×1856', '16:9': '2048×1152', '9:16': '1152×2048', '3:2': '2528×1696', '2:3': '1696×2528', '2:1': '2048×1024', '1:2': '1024×2048', '21:9': '3136×1344' },
+      '4K': { '1:1': '2880×2880', '4:3': '3264×2448', '3:4': '2448×3264', '4:5': '2560×3200', '5:4': '3200×2560', '16:9': '3840×2160', '9:16': '2160×3840', '3:2': '3504×2336', '2:3': '2336×3504', '2:1': '3840×1920', '1:2': '1920×3840', '21:9': '3808×1632' },
+    }
+
+    /** The tooltip for one resolution button: tier plus its pixel size. */
+    function resolutionHint(model, ratio, resolution, t) {
+      const table = model === 'gemini-nano-banana-3' ? PIXELS_NB3 : /^gpt-image-2\.[56]-/u.test(model) ? PIXELS_GPT : null
+      if (ratio === AUTO_RATIO) return `${resolution} · ${t('resolution.autoHint')}`
+      const pixels = table?.[resolution]?.[ratio]
+      return `${resolution} · ${pixels ?? t('resolution.generic')}`
+    }
+
+    /** The settings default, stored as `ratio@resolution`; older builds stored `WxH`. */
+    function defaultSizeKey(stored) {
+      if (typeof stored === 'string' && stored.includes('@')) return stored
+      const pickers = pickersFrom(stored)
+      return `${pickers.ratio}@${pickers.resolution}`
     }
 
     /** Longest edge allowed for an upscaled picture. */
@@ -2453,7 +2568,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [baseUrl, setBaseUrl] = useState(settings.baseUrl ?? '')
       const [model, setModel] = useState(settings.model ?? '')
       const [apiKey, setApiKey] = useState('')
-      const [defaultSize, setDefaultSize] = useState(settings.defaultSize ?? '')
+      const [defaultSize, setDefaultSize] = useState(defaultSizeKey(settings.defaultSize ?? ''))
       const [busy, setBusy] = useState(false)
       const [message, setMessage] = useState('')
       const [error, setError] = useState('')
@@ -2555,11 +2670,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 },
                 ...RATIO_OPTIONS.flatMap((ratio) =>
                   ratio === AUTO_RATIO
-                    ? [h('option', { key: AUTO_RATIO, value: AUTO_RATIO }, t('ratio.auto'))]
+                    ? [h('option', { key: `${AUTO_RATIO}@1K`, value: `${AUTO_RATIO}@1K` }, t('ratio.auto'))]
                     : RESOLUTIONS.map((resolution) =>
                         h(
                           'option',
-                          { key: `${ratio}-${resolution}`, value: sizeFor(ratio, resolution) },
+                          { key: `${ratio}@${resolution}`, value: `${ratio}@${resolution}` },
                           `${ratio} · ${resolution}`,
                         ),
                       ),
@@ -3333,7 +3448,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
     function PromptEditor({ node, t, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings }) {
       const areaRef = useRef(null)
       const [picking, setPicking] = useState(false)
-      const parsed = pickersFrom(node.size)
+      const parsed = { ratio: ratioOfNode(node), resolution: resolutionOfNode(node) }
+      const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
+      const showThinking = modelId === 'gemini-nano-banana-3'
+      const showQuality = hasQuality(modelId)
+      const showComplexity = /^gpt-image-2\.6-/u.test(modelId)
+      const tiers = supports4K(modelId) ? RESOLUTIONS : RESOLUTIONS.slice(0, 2)
+      const resolution = resolutionForModel(node, modelId)
+      const qualityOptions = /^gpt-image-2\.(?:5|6)-/u.test(modelId)
+        ? ['low', 'medium', 'high', 'xhigh', 'max']
+        : ['low', 'medium', 'high']
 
       const setPrompt = (value) => onPatch(node.id, { prompt: value })
 
@@ -3458,7 +3582,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               className: 'icv-select',
               value: parsed.ratio,
               'aria-label': t('label.ratio'),
-              onChange: (event) => onPatch(node.id, { size: sizeFor(event.target.value, pickersFrom(node.size).resolution) }),
+              onChange: (event) => onPatch(node.id, { size: event.target.value }),
             },
             ...RATIO_OPTIONS.map((ratio) =>
               h('option', { key: ratio, value: ratio }, ratio === AUTO_RATIO ? t('ratio.auto') : ratio),
@@ -3467,21 +3591,69 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h(
             'div',
             { className: 'icv-chip', style: { height: '26px', padding: '0 3px', gap: '2px' } },
-            ...RESOLUTIONS.map((resolution) =>
+            ...tiers.map((tier) =>
               h(
                 'button',
                 {
                   type: 'button',
-                  key: resolution,
-                  className: `icv-btn${parsed.ratio !== AUTO_RATIO && parsed.resolution === resolution ? ' icv-btn-primary' : ' icv-btn-ghost'}`,
+                  key: tier,
+                  className: `icv-btn${resolution === tier ? ' icv-btn-primary' : ' icv-btn-ghost'}`,
                   style: { height: '20px', padding: '0 6px', fontSize: '10px', border: 0 },
-                  disabled: parsed.ratio === AUTO_RATIO,
-                  onClick: () => onPatch(node.id, { size: sizeFor(parsed.ratio, resolution) }),
+                  title: resolutionHint(modelId, parsed.ratio, tier, t),
+                  onClick: () => onPatch(node.id, { resolution: tier }),
                 },
-                resolution,
+                tier,
               ),
             ),
           ),
+          showThinking
+            ? h(
+                'select',
+                {
+                  className: 'icv-select',
+                  value: node.thinking ?? '',
+                  'aria-label': t('thinking.label'),
+                  title: t('thinking.label'),
+                  onChange: (event) => onPatch(node.id, { thinking: event.target.value === '' ? undefined : event.target.value }),
+                },
+                h('option', { key: '', value: '' }, t('thinking.label')),
+                ...[['minimal', t('thinking.minimal')], ['medium', t('option.medium')], ['high', t('option.high')]].map(([value, label]) =>
+                  h('option', { key: value, value }, label),
+                ),
+              )
+            : null,
+          showQuality
+            ? h(
+                'select',
+                {
+                  className: 'icv-select',
+                  value: node.quality ?? '',
+                  'aria-label': t('label.quality'),
+                  title: t('label.quality'),
+                  onChange: (event) => onPatch(node.id, { quality: event.target.value === '' ? undefined : event.target.value }),
+                },
+                h('option', { key: '', value: '' }, t('option.default')),
+                ...qualityOptions.map((value) =>
+                  h('option', { key: value, value }, t(`option.${value}`)),
+                ),
+              )
+            : null,
+          showComplexity
+            ? h(
+                'select',
+                {
+                  className: 'icv-select',
+                  value: node.complexity ?? '',
+                  'aria-label': t('label.complexity'),
+                  title: t('label.complexity'),
+                  onChange: (event) => onPatch(node.id, { complexity: event.target.value === '' ? undefined : event.target.value }),
+                },
+                h('option', { key: '', value: '' }, t('option.default')),
+                ...['low', 'medium', 'high'].map((value) =>
+                  h('option', { key: value, value }, t(`option.${value}`)),
+                ),
+              )
+            : null,
         ),
         h(
           'div',
@@ -4131,6 +4303,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }, [themeBridge, themeMode])
       const stageRef = useRef(null)
       const fileRef = useRef(null)
+      const rootRef = useRef(null)
+      const instanceRef = useRef(null)
+      if (instanceRef.current === null) instanceRef.current = `canvas-${Math.random().toString(36).slice(2)}`
+      useEffect(() => {
+        canvasPanelCount += 1
+        return () => {
+          canvasPanelCount -= 1
+        }
+      }, [])
       const [doc, setDoc] = useState({ nodes: [], edges: [], view: { x: 60, y: 60, k: 1 } })
       const [settings, setSettings] = useState(null)
       const [loaded, setLoaded] = useState(false)
@@ -4968,6 +5149,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               baseWidth: IMAGE_WIDTH,
               prompt: node.prompt ?? '',
               size: node.size ?? '',
+              resolution: node.resolution,
+              thinking: node.thinking,
+              quality: node.quality,
+              complexity: node.complexity,
               count: 1,
               assetId: image.id,
               width: image.width,
@@ -5123,6 +5308,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             return
           }
           const prompt = [own, ...contextNotes].filter((part) => part !== '').join('\n\n')
+          const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
+          const byPair = usesRatioPair(modelId)
           patchNode(nodeId, { status: 'busy', error: '' })
           try {
             await requestJson(
@@ -5134,7 +5321,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   nodeId,
                   prompt,
                   model: node.model ?? '',
-                  size: node.size ?? '',
+                  size: byPair
+                    ? ratioOfNode(node)
+                    : pixelSize(ratioOfNode(node), resolutionForModel(node, modelId)),
+                  resolution: byPair ? resolutionForModel(node, modelId) : '',
+                  thinking: modelId === 'gemini-nano-banana-3' ? (node.thinking ?? '') : '',
+                  quality: hasQuality(modelId) ? (node.quality ?? '') : '',
+                  complexity: /^gpt-image-2\.6-/u.test(modelId) ? (node.complexity ?? '') : '',
                   n: node.count ?? 1,
                   references,
                 }),
@@ -5165,7 +5358,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // A new card starts on the default model, not on an empty value the
           // picker would have to guess at (see DEFAULT_MODEL).
           model: DEFAULT_MODEL,
-          size: sizeFor(DEFAULT_RATIO, '1K'),
+          size: DEFAULT_RATIO,
+          resolution: DEFAULT_RESOLUTION,
           count: 1,
           status: 'ready',
           history: [],
@@ -5674,8 +5868,36 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       useEffect(() => {
         const onPaste = (event) => {
+          // A handler that already took the paste owns it.
+          if (event.defaultPrevented) return
           const files = event.clipboardData?.files
           if (files === undefined || files.length === 0) return
+          const root = rootRef.current
+          if (root === null) return
+          /**
+           * A paste belongs to the canvas only when it is aimed at the canvas.
+           * Chat composers are contenteditable, so pasting a picture into the
+           * conversation used to drop a second copy onto the board. When focus
+           * sits on the page itself, only the panel that was last clicked takes
+           * it; otherwise both open panels would add a card.
+           */
+          const path = typeof event.composedPath === 'function' ? event.composedPath() : []
+          const target = path[0] instanceof HTMLElement ? path[0] : event.target instanceof HTMLElement ? event.target : null
+          if (target !== null && root.contains(target)) {
+            void uploadFiles(Array.from(files), toWorldFromCentre())
+            return
+          }
+          const edited = target !== null && (target.isContentEditable || target.closest('input, textarea, [contenteditable]') !== null)
+          if (edited) return
+          const active = document.activeElement
+          if (
+            active instanceof HTMLElement &&
+            (active.isContentEditable || active.closest('input, textarea, [contenteditable]') !== null)
+          ) {
+            return
+          }
+          const idle = target === null || target === document.body || target === document.documentElement
+          if (!(idle && (lastCanvasPanel === instanceRef.current || canvasPanelCount <= 1))) return
           void uploadFiles(Array.from(files), toWorldFromCentre())
         }
         window.addEventListener('paste', onPaste)
@@ -5765,7 +5987,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       return h(
         'div',
-        { className: 'icv-root' },
+        {
+          className: 'icv-root',
+          ref: rootRef,
+          onPointerDownCapture: () => {
+            lastCanvasPanel = instanceRef.current
+          },
+        },
         h('style', null, CSS),
         h(
           'div',
@@ -6400,6 +6628,52 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ),
           'image-canvas: sidebar entry',
         )
+
+        /*
+         * The right sidebar's "Start" page is a guide of entry cards, each one
+         * opening a tab type. Registering a type here adds the canvas to that
+         * guide as another door, without touching the existing sidebar entry.
+         *
+         * A page type is declared in two stages: the type itself with the kind
+         * and guide entry, then its body in the keyed tab seat. The service is
+         * optional on purpose: on a host without the right sidebar the canvas
+         * keeps working in its main panel, so a missing service must not fail
+         * the whole plugin.
+         */
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['sidebarRightTabs'], (inner) => {
+            const tabs = inner.get('sidebarRightTabs')
+            if (tabs === undefined) return
+            inner.effect(
+              () =>
+                tabs.register({
+                  id: RIGHT_TAB_ID,
+                  kind: RIGHT_TAB_KIND,
+                  title: () => t('panel.title'),
+                  guide: [
+                    {
+                      id: 'image-canvas',
+                      order: 40,
+                      title: () => t('panel.title'),
+                      description: () => t('panel.guideDescription'),
+                      icon: PanelIcon,
+                    },
+                  ],
+                }),
+              'image-canvas: right tab type',
+            )
+            inner.effect(
+              () =>
+                inner.slots.inject('sidebar.right.pane.tab', () =>
+                  inner.slots.register(
+                    { name: 'sidebar.right.pane.tab', key: RIGHT_TAB_ID, locale: NS },
+                    (slotProps) => h(CanvasPanel, { ...slotProps, t, theme: themeBridge }),
+                  ),
+                ),
+              'image-canvas: right tab body',
+            )
+          })
+        }
       },
     }
   },

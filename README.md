@@ -8,7 +8,8 @@ whole board is saved on your machine so it survives a restart.
 
 After the bundle is enabled, an **Infinite canvas** icon appears in the sidebar's
 panel column (below the plugins and schedules icons). Selecting it opens the
-board in the main column.
+board in the main column. The right sidebar's start page also gains a **Simple
+canvas** guide card that opens the same board in that sidebar.
 
 ## What it does
 
@@ -26,8 +27,11 @@ board in the main column.
   one exists — with a **Try:** row (`Image to image`, `Image upscale`) that seeds
   the prompt. Below that sits the prompt field, with **@** to reference material,
   three snippet buttons (`Style`, `Palette`, `Composition`), model / ratio /
-  resolution pickers, and **Generate** with a 1–4 count. Clicking the picture
-  opens the same editor expanded, for long prompts.
+  resolution pickers, and **Generate** with a 1–4 count. With Nano Banana 3 a
+  **Thinking strength** picker (Minimal / Medium / High) sits beside them; GPT
+  Image models get **Quality** (low … max), and GPT Image 2.6 also **Complexity**.
+  Hovering 1K / 2K / 4K shows the exact pixel size for the current ratio. Clicking
+  the picture opens the same editor expanded, for long prompts.
 - **Text nodes.** A text node holds prose — a character sheet or a style note.
   Dragging from its dot onto an image node appends that text to the prompt, so a
   note can feed a whole branch of the board.
@@ -153,14 +157,20 @@ Host as soon as it loads, whether or not any card says busy.
 - Image references are sent as `image` (one) or `image[]` (several) form fields,
   which is the conventional shape of the OpenAI edits endpoint. A provider with a
   different contract needs its own adapter.
+  A picture pasted into a text field (the chat composer included) belongs to that
+  field. Only a paste aimed at the board becomes a card, and with the right
+  sidebar and the main panel both open only the one last clicked takes it.
 - The ratio picker offers **Auto** first — the provider then chooses the frame
-  from the prompt (the resolution buttons are off, because Auto has no 1K/2K
-  step). After it come twelve fixed ratios — `1:1`, `4:3`, `3:4`, `4:5`, `5:4`,
-  `16:9`, `9:16`, `3:2`, `2:3`, `2:1`, `1:2` and `21:9` — each sent as the exact
-  `WxH` this endpoint accepts; `2K` means the long edge at roughly 2048 px.
-  `2:1` at `1K` is 1360×680, `1:2` is 680×1360, and the ultrawide `21:9` keeps
-  the same 1360 px long edge (1360×583 at `1K`). The same ratios, `2:1` and
-  `1:2` included, appear in the crop dialog's presets; Auto is not a crop shape.
+  from the prompt — followed by twelve fixed ratios: `1:1`, `4:3`, `3:4`, `4:5`,
+  `5:4`, `16:9`, `9:16`, `3:2`, `2:3`, `2:1`, `1:2` and `21:9`. Ratio and
+  resolution are separate: **Auto only changes the ratio**, and 1K / 2K / 4K
+  stays selectable. Models that publish a resolution tier (Gemini and GPT Image
+  families) are sent `size` as the ratio plus `resolution` as the tier; models
+  without one get a literal `WxH` computed from the old 1360-long-edge table (so
+  `16:9` at 1K is 1360×768 and at 2K 2720×1536). 4K is only offered where the
+  upstream accepted it. Boards saved before this change stored a literal `WxH`;
+  those are read back as ratio + tier. The same ratios, `2:1` and `1:2`
+  included, appear in the crop dialog's presets; Auto is not a crop shape.
 - A board saved by an earlier version used a separate generation node; on load
   those become image nodes with their prompt, size and history intact. A node that
   only ever held an uploaded picture becomes a material node.
