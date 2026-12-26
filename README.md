@@ -103,11 +103,22 @@ canvas** guide card that opens the same board in that sidebar.
   Shift click toggles one card in or out. Delete removes the picked set — a
   single card still asks first, a sweep does not. A click on empty space clears
   the selection, and Escape drops it too.
+- **Arrange and group.** Select at least two cards and press Ctrl+G (⌘G on Mac)
+  to space them evenly inside a frame. Click the group name to edit it, then
+  press Enter to save or Escape to cancel. Drag the header to move all members.
+  Click the header and press the shortcut again to tidy up the same group.
+  **Ungroup** removes the frame and keeps the cards and their links.
+- **Copy and paste.** Select one or more cards and use Ctrl+C then Ctrl+V
+  (⌘C and ⌘V on Mac) within the same page. Each paste selects a fresh copy
+  with the same layout and links between the copied cards. Running jobs stay
+  with their original cards. Text fields keep their usual clipboard behavior.
 - **Connect to something new.** Pull a line out of a card's dot and let go on
   another image card to link them. Let go on empty space instead and the add
   menu opens right there; whatever you pick — text, image or upload — is created
   at that spot and connected to the card you pulled from, in one gesture.
-- **Navigate.** Shift-drag or the middle button pans, scroll zooms, **Fit**
+- **Navigate.** Right-drag to pan, or use Shift-drag or the middle button on
+  empty space. Right-click a picture without dragging to open its menu. Scroll
+  zooms, **Fit**
   frames the whole board, and the minimap jumps to a place on the board. A
   focused node moves with the arrow keys (Shift for ten pixels at a time).
   Panning keeps the selection: moving the view is not a deselect.
@@ -194,18 +205,17 @@ an ordinary package whose `package.json` declares `dsh.bundle.patch`.
 
 1. In DSH open **Plugins** → **Add plugin**.
 2. Choose the **local directory** option and point it at this folder
-   (`dsh-image-canvas`).
+   (`Geasy-canvas`; the package inside is still named `dsh-image-canvas`).
 3. Enable the bundle, then reopen DSH once so the new routes load.
 
 **From a tarball (recommended when npm is unavailable):** download
-`dsh-image-canvas-1.1.0.tgz` from the
+the latest `dsh-image-canvas-x.y.z.tgz` from the
 [releases page](https://github.com/gaochangsheng0828/dsh-image-canvas/releases),
 then install it the same way (some DSH builds accept a `.tgz` path in
 **Add plugin**). Verified: installing that tarball yields a working
-`dsh-image-canvas@1.1.0` with its `dsh.bundle.patch` intact.
+package with its `dsh.bundle.patch` intact.
 
-**From npm:** once published as `dsh-image-canvas`, anyone can install it with
-the plugin manager's package field.
+Distribution is by GitHub Release attachment only; the npm route is not used.
 
 ## Updates
 
@@ -218,9 +228,8 @@ Whether a user receives an update depends only on *how* they installed it:
 | Caret range `"^1.0.0"` (npm only) | New **1.x** releases on their next plugin update; 2.x needs consent. |
 | `latest` | Every release, including breaking ones. |
 
-So for distribution, publish to npm and tell people to install with
-`dsh-image-canvas@^1.1.0`. Republish with a higher `version` and they upgrade on
-their next update; leaving the version unchanged publishes nothing new.
+Tags and Releases are published from this repository; installed plugins notice a
+newer Release through the board's own update check (the green bar at the top).
 
 **What your current install is:** this folder is linked from the profile with
 `link:E:/...`, which is why your own edits appear immediately and no one else

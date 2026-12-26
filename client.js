@@ -22,7 +22,7 @@ window.__ModuleLoader__.load({
     /** This plugin's tab type in the right sidebar (one per implementation). */
     const RIGHT_TAB_ID = 'dsh-image-canvas'
     const RIGHT_TAB_KIND = 'image-canvas'
-    /** The panel that last received a pointer gesture, so only it handles a body-wide paste. */
+    /** The last panel to receive a pointer gesture owns page-level clipboard events. */
     let lastCanvasPanel = ''
     /** How many CanvasPanel instances are mounted right now. */
     let canvasPanelCount = 0
@@ -31,7 +31,16 @@ window.__ModuleLoader__.load({
       zh: {
         'panel.title': '简单画布',
         'panel.guideDescription': '在右侧栏中打开简单画布',
-        'panel.hint': '拖动空白处平移 · 滚轮缩放 · 双击空白处添加节点',
+        'panel.hint': '左键框选 · 右键拖动画布 · 滚轮缩放 · 右键或双击空白处添加节点',
+        'panel.selection': '已选 {n} 个节点 · {mod}+C 复制 · {mod}+V 粘贴',
+        'panel.multi': '已选 {n} 个节点 · 右键空白处或按 {mod}+G 打组 · {mod}+C 复制 · {mod}+V 粘贴',
+        'panel.group': '点击组名重命名 · 拖动组头移动 · {mod}+G 重新整理 · 右键组框解除分组',
+        'group.create': '打组',
+        'group.name': '分组 {n}',
+        'group.rename': '点击修改组名',
+        'group.move': '点击选中整组，拖动移动整组',
+        'group.ungroup': '解除分组',
+        'panel.copied': '已复制 {n} 个节点 · {mod}+V 粘贴',
         'action.upload': '上传',
         'action.addNode': '添加节点',
         'action.fit': '适应视图',
@@ -83,8 +92,24 @@ window.__ModuleLoader__.load({
         'prompt.empty': '提示词不能为空',
         'prompt.needText': '请先写提示词',
         'menu.title': '添加节点',
+        'menu.canvas': '画布操作',
         'menu.search': '搜索',
         'menu.text': '文本',
+        'menu.file': '文本文件',
+        'menu.merge': '合并文本',
+        'merge.hint': '从文本或文件节点拖线到这里，内容按连线顺序换行合并。',
+        'merge.inputs': '按连线顺序合并 · {n} 个输入',
+        'text.output': '拖到图片节点作为提示词，或拖到合并文本节点',
+        'text.input': '接收文本提示词或参考图',
+        'text.linked': '已连接的提示词 · {n} 个输入',
+        'text.optional': '可选，补充提示词会放在连接内容之前',
+        'text.blank': '连接的文本为空',
+        'text.invalid': '文本连线存在循环或合并结果过长，请断开部分连线。',
+        'text.cycle': '不能循环连接合并文本节点',
+        'text.detach': '单击断开连线',
+        'text.target': '文本可连接到图片或合并文本节点，图片只能连接到图片节点。',
+        'file.invalid': '请选择 UTF-8 纯文本文件（TXT、Markdown、CSV 或 JSON）',
+        'file.large': '文本文件不能超过 1 MiB',
         'menu.image': '图片',
         'menu.resources': '添加资源',
         'menu.upload': '上传',
@@ -94,7 +119,7 @@ window.__ModuleLoader__.load({
         'node.image': '图片节点',
         'node.asset': '素材',
         'node.title': '标题',
-        'node.titleHint': '点击标题可编辑',
+        'node.titleHint': '双击节点名可改名',
         'node.insertFragment': '插入',
         'node.references': '@ 引用素材',
         'label.ratio': '比例',
@@ -134,8 +159,8 @@ window.__ModuleLoader__.load({
         'label.keyConfigured': '已配置',
         'label.keyMissing': '未配置',
         'empty.title': '开始你的第一张画布',
-        'empty.body': '双击空白处，从菜单里选择「文本」「图片」或「上传」。按住图片节点右侧的圆点拖线，可以把这张图接到另一张图片节点上当参考图；也可以直接在提示词里用 @ 引用素材。',
-        'empty.shortcut': '图片文件可以直接拖进画布，或用 Ctrl+V 粘贴。',
+        'empty.body': '右键或双击空白处添加节点。从「文本」或「文本文件」右侧圆点拖到「图片」即可输入提示词，也可以先用「合并文本」拼接多段内容。图片之间拖线可添加参考图。',
+        'empty.shortcut': '图片文件可以直接拖进画布，或用 {mod}+V 粘贴。',
         'crop.title': '裁切',
         'preview.zoomHint': '滚轮缩放 · 拖动平移 · 双击复位',
         'preview.zoomIn': '放大',
@@ -206,7 +231,16 @@ window.__ModuleLoader__.load({
       en: {
         'panel.title': 'Simple canvas',
         'panel.guideDescription': 'Open the simple canvas in the right sidebar',
-        'panel.hint': 'Drag empty space to pan · scroll to zoom · double-click empty space to add a node',
+        'panel.hint': 'Drag to select · right-drag to pan · scroll to zoom · right-click or double-click to add',
+        'panel.selection': 'Selected {n} · {mod}+C to copy · {mod}+V to paste',
+        'panel.multi': 'Selected {n} · right-click empty space or press {mod}+G to group · {mod}+C to copy · {mod}+V to paste',
+        'panel.group': 'Click name to rename · drag header to move · {mod}+G to tidy up · right-click frame to ungroup',
+        'group.create': 'Group',
+        'group.name': 'Group {n}',
+        'group.rename': 'Click to rename group',
+        'group.move': 'Click to select the group or drag to move it',
+        'group.ungroup': 'Ungroup',
+        'panel.copied': 'Copied {n} · {mod}+V to paste',
         'action.upload': 'Upload',
         'action.addNode': 'Add node',
         'action.fit': 'Fit',
@@ -260,8 +294,24 @@ window.__ModuleLoader__.load({
         'prompt.empty': 'The prompt is empty',
         'prompt.needText': 'Write a prompt first',
         'menu.title': 'Add node',
+        'menu.canvas': 'Canvas actions',
         'menu.search': 'Search',
         'menu.text': 'Text',
+        'menu.file': 'Text file',
+        'menu.merge': 'Merge text',
+        'merge.hint': 'Connect text or file nodes here. Each input starts on a new line in connection order.',
+        'merge.inputs': 'In connection order · {n} inputs',
+        'text.output': 'Drag to an image for a prompt or to Merge text',
+        'text.input': 'Accepts prompt text or reference images',
+        'text.linked': 'Linked prompt · {n} inputs',
+        'text.optional': 'Optional extra prompt before the linked text',
+        'text.blank': 'Linked text is empty',
+        'text.invalid': 'Text inputs form a cycle or are too long. Disconnect some inputs.',
+        'text.cycle': 'Merge connections cannot form a cycle',
+        'text.detach': 'Click to disconnect',
+        'text.target': 'Connect text to Image or Merge text. Pictures can only connect to Image.',
+        'file.invalid': 'Choose a UTF-8 text file (TXT, Markdown, CSV or JSON)',
+        'file.large': 'Text files cannot exceed 1 MiB',
         'menu.image': 'Image',
         'menu.resources': 'Add material',
         'menu.upload': 'Upload',
@@ -271,7 +321,7 @@ window.__ModuleLoader__.load({
         'node.image': 'Image node',
         'node.asset': 'Material',
         'node.title': 'Title',
-        'node.titleHint': 'Click the title to edit it',
+        'node.titleHint': 'Double-click the node name to rename it',
         'node.insertFragment': 'Insert',
         'node.references': '@ Reference material',
         'label.ratio': 'Ratio',
@@ -311,8 +361,8 @@ window.__ModuleLoader__.load({
         'label.keyConfigured': 'Configured',
         'label.keyMissing': 'Not set',
         'empty.title': 'Start your first board',
-        'empty.body': 'Double-click empty space and pick Text, Image or Upload. Drag from the dot on an image node onto another image node to feed it in as a reference, or reference material with @ inside the prompt.',
-        'empty.shortcut': 'You can also drop image files onto the canvas, or paste with Ctrl+V.',
+        'empty.body': 'Right-click or double-click empty space to add nodes. Drag from Text or Text file to Image for a prompt, or combine inputs with Merge text first. Connect images to add references.',
+        'empty.shortcut': 'You can also drop image files onto the canvas, or paste with {mod}+V.',
         'crop.title': 'Crop',
         'preview.zoomHint': 'Scroll to zoom · drag to pan · double-click to reset',
         'preview.zoomIn': 'Zoom in',
@@ -577,6 +627,9 @@ window.__ModuleLoader__.load({
     /** Wide enough for the model picker (name + price) on one row with ratio. */
     const IMAGE_WIDTH = 420
     const TEXT_WIDTH = 280
+    const TEXT_ACCEPT = '.txt,.md,.markdown,.csv,.json,text/plain,text/markdown,text/csv,application/json'
+    const UPLOAD_ACCEPT = `image/png,image/jpeg,image/webp,image/gif,${TEXT_ACCEPT}`
+    const TEXT_LIMIT = 1024 * 1024
     const UPLOAD_MAX_BYTES = 24 * 1024 * 1024
     const HEAD_HEIGHT = 30
     const DOT_TOP = 32
@@ -641,6 +694,94 @@ window.__ModuleLoader__.load({
       })
     }
 
+    const isTextSource = (node) => ['text', 'file', 'merge'].includes(node?.kind)
+
+    async function readTextFile(file, t) {
+      if (file.size > TEXT_LIMIT) throw new Error(t('file.large'))
+      if (!/\.(txt|md|markdown|csv|json)$/iu.test(file.name) && !TEXT_ACCEPT.split(',').includes(file.type)) {
+        throw new Error(t('file.invalid'))
+      }
+      const bytes = await file.arrayBuffer()
+      try {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+        if (!text.includes('\0')) return text
+      } catch { /* Report invalid encodings in the active locale. */ }
+      throw new Error(t('file.invalid'))
+    }
+
+    // Keep only source text and ordered edges in the document. Resolve each merge
+    // once, including when a board was imported with cycles or shared subgraphs.
+    function textGraph(nodesById, edges) {
+      const sources = new Map()
+      const values = new Map()
+      for (const { from, to } of edges) {
+        if (!isTextSource(nodesById.get(from))) continue
+        if (!sources.has(to)) sources.set(to, [])
+        sources.get(to).push(from)
+      }
+      const inputs = (id) => sources.get(id) ?? []
+      function join(ids, separator) {
+        const parts = []
+        let length = 0
+        for (const id of ids) {
+          const value = values.get(id)
+          if (value == null) return null
+          if (!value) continue
+          length += value.length + (parts.length ? separator.length : 0)
+          if (length > TEXT_LIMIT) return null
+          parts.push(value)
+        }
+        return parts.join(separator)
+      }
+      const waiting = new Map()
+      const consumers = new Map()
+      const ready = []
+      for (const node of nodesById.values()) {
+        if (!isTextSource(node)) continue
+        if (node.kind !== 'merge') {
+          values.set(node.id, (node.text ?? '').trim())
+          ready.push(node.id)
+          continue
+        }
+        const ids = inputs(node.id)
+        waiting.set(node.id, ids.length)
+        if (!ids.length) ready.push(node.id)
+        for (const id of ids) {
+          if (!consumers.has(id)) consumers.set(id, [])
+          consumers.get(id).push(node.id)
+        }
+      }
+      for (const id of ready) {
+        if (waiting.has(id)) values.set(id, join(inputs(id), '\n'))
+        for (const target of consumers.get(id) ?? []) {
+          waiting.set(target, waiting.get(target) - 1)
+          if (waiting.get(target) === 0) ready.push(target)
+        }
+      }
+      function wouldCycle(from, to) {
+        const seen = new Set([from])
+        for (const id of seen) {
+          if (id === to) return true
+          for (const source of inputs(id)) seen.add(source)
+        }
+        return false
+      }
+      return {
+        inputs, wouldCycle,
+        output: (id) => values.get(id) ?? null,
+        linked: (id) => join(inputs(id), '\n\n'),
+      }
+    }
+
+    function imagePrompt(node, graph) {
+      const linked = graph.linked(node.id)
+      return linked === null ? null : [(node.prompt ?? '').trim(), linked].filter(Boolean).join('\n\n')
+    }
+
+    function acceptsLink(source, kind) {
+      return kind === 'image' || (kind === 'merge' && isTextSource(source))
+    }
+
     /**
      * Normalize a stored node into the current shape.
      *
@@ -651,11 +792,11 @@ window.__ModuleLoader__.load({
      * reclassified as material, so it stops showing generation tools it can
      * never use.
      */
-    function migrateNode(node) {
-      if (node.kind === 'text') {
+    function migrateNode(node, hasInput) {
+      if (isTextSource(node)) {
         return {
           ...node,
-          kind: 'text',
+          text: node.kind === 'merge' ? undefined : typeof node.text === 'string' ? node.text : '',
           x: typeof node.x === 'number' ? node.x : 60,
           y: typeof node.y === 'number' ? node.y : 60,
           baseWidth: typeof node.baseWidth === 'number' ? node.baseWidth : TEXT_WIDTH,
@@ -665,7 +806,7 @@ window.__ModuleLoader__.load({
         }
       }
       const history = Array.isArray(node.history) ? node.history : typeof node.assetId === 'string' ? [node.assetId] : []
-      const generated = Array.isArray(node.history) && node.history.length > 1
+      const generated = hasInput || node.kind === 'gen' || typeof node.model === 'string' || (Array.isArray(node.history) && node.history.length > 1)
       const hasPrompt = typeof node.prompt === 'string' && node.prompt.trim() !== ''
       const wasAsset = node.kind === 'asset'
       // Only a node that came from an upload is material; a deliberately emptied
@@ -684,6 +825,215 @@ window.__ModuleLoader__.load({
         status: 'ready',
         error: '',
       }
+    }
+
+    function migrateBoard(board) {
+      const edges = Array.isArray(board?.edges) ? board.edges : []
+      const targets = new Set(edges.map((edge) => edge.to))
+      const nodes = Array.isArray(board?.nodes) ? board.nodes.map((node) => migrateNode(node, targets.has(node.id))) : []
+      const available = new Set(nodes.filter(node => node.request !== 'upscale').map(node => node.id))
+      const groups = []
+      const seen = new Set()
+      for (const group of Array.isArray(board?.groups) ? board.groups : []) {
+        if (!group?.id || typeof group.id !== 'string' || seen.has(group.id) || !Array.isArray(group.nodeIds)) continue
+        const nodeIds = [...new Set(group.nodeIds.filter(id => available.has(id)))]
+        if (nodeIds.length < 2) continue
+        seen.add(group.id)
+        for (const id of nodeIds) available.delete(id)
+        groups.push({ id: group.id, nodeIds, name: typeof group.name === 'string' ? group.name.trim().slice(0, 60) : '' })
+      }
+      return { nodes, edges, groups }
+    }
+
+    // Keep card contents in this page. The native clipboard identifies the snapshot
+    // so copying a file or text elsewhere immediately supersedes it.
+    const NODE_CLIP = 'application/x-dsh-image-canvas'
+    let nodeClipboard = null
+
+    function copySelection(board, selectedIds) {
+      const nodes = board.nodes.filter(node => selectedIds.has(node.id) && node.request !== 'upscale')
+      if (!nodes.length) return null
+      const ids = new Set(nodes.map(node => node.id))
+      const edges = board.edges.filter(edge => ids.has(edge.from) && ids.has(edge.to))
+      const groups = (board.groups ?? []).filter(group => group.nodeIds.every(id => ids.has(id)))
+      return { token: newId('clip'), ...structuredClone({ nodes, edges, groups }), offset: { x: 0, y: 0 } }
+    }
+
+    function cardSize(node, sizes, fallbackHeight = 200) {
+      return sizes[node.id] ?? { width: node.baseWidth ?? (isTextSource(node) ? TEXT_WIDTH : IMAGE_WIDTH), height: fallbackHeight }
+    }
+
+    function nodeBounds(nodes, sizes, fallbackHeight = 200) {
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      for (const node of nodes) {
+        const size = cardSize(node, sizes, fallbackHeight)
+        minX = Math.min(minX, node.x)
+        minY = Math.min(minY, node.y)
+        maxX = Math.max(maxX, node.x + size.width)
+        maxY = Math.max(maxY, node.y + size.height)
+      }
+      return { minX, minY, width: Math.max(1, maxX - minX), height: Math.max(1, maxY - minY) }
+    }
+
+    const GROUP_GAP = 40
+    const COLUMN_TOLERANCE = 80
+    const GROUP_PAD = 24
+    const GROUP_TOP = 56
+
+    function groupBounds(group, byId, sizes) {
+      const members = group.nodeIds.map(id => byId.get(id))
+      const { minX, minY, width, height } = nodeBounds(members, sizes)
+      return { left: minX - GROUP_PAD, top: minY - GROUP_TOP, width: width + 2 * GROUP_PAD, height: height + GROUP_TOP + GROUP_PAD }
+    }
+
+    function detachMembers(groups, ids) {
+      return groups.flatMap(group => {
+        const nodeIds = group.nodeIds.filter(id => !ids.has(id))
+        if (nodeIds.length < 2) return []
+        return nodeIds.length === group.nodeIds.length ? [group] : [{ ...group, nodeIds }]
+      })
+    }
+
+    function arrangeSelection(board, selectedIds, sizes, groupId, t) {
+      const cards = board.nodes.filter(node => selectedIds.has(node.id) && node.request !== 'upscale')
+      if (cards.length < 2) return board
+      const ids = new Set(cards.map(node => node.id))
+      const groups = board.groups ?? []
+      const existing = groups.find(group => group.nodeIds.length === ids.size && group.nodeIds.every(id => ids.has(id)))
+      // Keep the original rows, including short rows and indented branches.
+      // Compare against the row's first top edge so small offsets cannot chain.
+      const rows = []
+      const byX = []
+      let row
+      for (const card of cards.sort((a, b) => a.y - b.y || a.x - b.x)) {
+        const { width, height } = cardSize(card, sizes)
+        if (!row || card.y - row.top > Math.min(row.firstHeight, height) / 2 ||
+            row.cards.some(({ card: other }) => card.y !== other.y && Math.abs(card.x - other.x) <= COLUMN_TOLERANCE)) {
+          row = { top: card.y, firstHeight: height, cards: [] }
+          rows.push(row)
+        }
+        const item = { card, width, height, row }
+        row.cards.push(item)
+        byX.push(item)
+      }
+
+      // Aligned left edges move together. The widest preceding card in any
+      // affected row sets the gap, so a missing cell never shifts a branch left.
+      byX.sort((a, b) => a.card.x - b.card.x)
+      const positions = new Map()
+      let columnLeft = -Infinity
+      for (let i = 0; i < byX.length;) {
+        const first = byX[i].card.x
+        const column = new Map()
+        let nextX
+        while (i < byX.length && byX[i].card.x - first <= COLUMN_TOLERANCE && !column.has(byX[i].row)) {
+          const item = byX[i++]
+          column.set(item.row, item)
+          if (item.row.nextX !== undefined) nextX = Math.max(nextX ?? -Infinity, item.row.nextX)
+        }
+        // Distinct columns must stay distinct when the user tidies the group again.
+        columnLeft = Math.max(columnLeft + COLUMN_TOLERANCE + 1, nextX ?? first)
+        for (const item of column.values()) {
+          item.x = columnLeft
+          item.row.nextX = columnLeft + item.width + GROUP_GAP
+        }
+      }
+
+      // Only cards above the occupied spans of this row can push it down.
+      // Check every earlier row because a tall card may span several short rows.
+      const placed = []
+      let y = rows[0].top
+      for (const row of rows) {
+        for (const { x, width } of row.cards) {
+          for (const above of placed) {
+            if (x < above.right + GROUP_GAP && x + width + GROUP_GAP > above.x) {
+              y = Math.max(y, above.bottom + GROUP_GAP)
+            }
+          }
+        }
+        for (const { card, x, width, height } of row.cards) {
+          positions.set(card.id, { x, y })
+          placed.push({ x, right: x + width, bottom: y + height })
+        }
+        // Keep disjoint branches in separate rows on the next grouping pass.
+        row.cards.sort((a, b) => a.x - b.x)
+        y += Math.floor(row.cards[0].height / 2) + 1
+      }
+      const nodes = board.nodes.map(node => positions.has(node.id) ? { ...node, ...positions.get(node.id) } : node)
+      if (existing) return { ...board, nodes }
+      const names = new Set(groups.map(group => group.name))
+      let n = 1
+      while (n <= groups.length && names.has(t('group.name', { n }))) n++
+      const group = { id: groupId, name: t('group.name', { n }), nodeIds: [...ids] }
+      return { ...board, nodes, groups: [...detachMembers(groups, ids), group] }
+    }
+
+    function pasteSelection(clip, view, stage, sizes) {
+      const ids = new Map(clip.nodes.map(node => [node.id, newId(node.kind)]))
+      const step = Math.round(32 / view.k)
+      let dx = clip.offset.x + step
+      let dy = clip.offset.y + step
+      // Bring the group back into view if the user panned away after copying.
+      const { minX, minY, width, height } = nodeBounds(clip.nodes, sizes)
+      const x = (minX + dx) * view.k + view.x
+      const y = (minY + dy) * view.k + view.y
+      if (x < -32 || y < 0 || x > stage.width - 48 || y > stage.height - 48) {
+        dx = Math.round((Math.max(16, (stage.width - width * view.k) / 2) - view.x) / view.k - minX)
+        dy = Math.round((Math.max(16, (stage.height - height * view.k) / 2) - view.y) / view.k - minY)
+      }
+      clip.offset = { x: dx, y: dy }
+      const { nodes, edges } = structuredClone({ nodes: clip.nodes, edges: clip.edges })
+      return {
+        nodes: nodes.map(node => ({
+          ...node, id: ids.get(node.id), x: node.x + dx, y: node.y + dy, status: 'ready', error: '',
+        })),
+        edges: edges.map(edge => ({ ...edge, id: newId('edge'), from: ids.get(edge.from), to: ids.get(edge.to) })),
+        groups: clip.groups.map(group => ({ ...group, id: newId('group'), nodeIds: group.nodeIds.map(id => ids.get(id)) })),
+      }
+    }
+
+    function isEditor(target) {
+      return target?.isContentEditable || !!target?.closest?.('input, textarea, select, [contenteditable="true"]')
+    }
+
+    function handleGroupKey(event, selectedIds, arrange) {
+      if (event.defaultPrevented || isEditor(event.target) || event.nativeEvent?.isComposing || selectedIds.size < 2) return
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'g') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (!event.repeat) arrange()
+    }
+
+    function canRightDrag(event) {
+      if (event.button !== 2 || event.target.closest('.icv-addmenu, .icv-minimap, .icv-refpop')) return false
+      return !isEditor(event.target) || !!event.target.closest('.icv-group-head input:not(:focus)')
+    }
+
+    function canvasMenuItems(t, source, groupId, selectionSize) {
+      const items = [
+        { id: 'text', icon: 'text', label: t('menu.text'), group: 'node' },
+        { id: 'merge', icon: 'merge', label: t('menu.merge'), group: 'node' },
+        { id: 'image', icon: 'imagePlus', label: t('menu.image'), group: 'node' },
+        { id: 'file', icon: 'file', label: t('menu.file'), group: 'material' },
+        { id: 'upload', icon: 'upload', label: t('menu.upload'), group: 'material' },
+      ]
+      if (source) return items.filter(item => acceptsLink(source, item.id))
+      if (groupId) items.unshift({ id: 'ungroup', icon: 'expand', label: t('group.ungroup'), group: 'action' })
+      else if (selectionSize > 1) items.unshift({ id: 'group', icon: 'layout', label: t('group.create'), group: 'action' })
+      return items
+    }
+
+    function menuEnterItem(filtered, query) {
+      const first = filtered[0]
+      if (first?.group === 'action' && !query.trim()) return undefined
+      return first?.id
+    }
+
+    function togglesSelection(event) {
+      return event.ctrlKey || event.metaKey || event.shiftKey
     }
 
     /* ------------------------------------------------------------------ *
@@ -719,12 +1069,20 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;background-color:var(--dsw-alias-bg-base);
   background-image:radial-gradient(var(--dsw-alias-border-l1) 1px, transparent 1px);background-size:24px 24px}
 .icv-stage[data-panning="true"]{cursor:grabbing}
+.icv-stage:has(input:focus,textarea:focus,select:focus,[contenteditable]:focus) .icv-hint{display:none}
 .icv-stage[data-linking="true"]{cursor:crosshair}
 .icv-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
+.icv-group{position:absolute;box-sizing:border-box;border-radius:18px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,transparent)}
+.icv-group[data-selected="true"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 11%,transparent)}
+.icv-group-head{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px 0 20px;pointer-events:auto;cursor:grab;user-select:none;color:var(--dsw-alias-label-secondary)}
+.icv-group-head:active{cursor:grabbing}
+.icv-group-head .icv-node-head-title{font-size:14px;max-width:min(360px,55%);width:fit-content;field-sizing:content;min-width:72px}
+.icv-group-head .icv-btn{margin-left:auto;color:var(--dsw-alias-label-secondary)}
 .icv-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .icv-edge{fill:none;stroke:var(--dsw-alias-border-l2);stroke-width:1.6}
 .icv-edge-active{stroke:var(--dsw-alias-brand-primary);stroke-width:2;stroke-dasharray:6 4}
 .icv-edge-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
+.icv-edges g:hover .icv-edge{stroke:var(--dsw-alias-brand-primary);stroke-width:2.5}
 .icv-node{position:absolute;display:flex;flex-direction:column;border-radius:12px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);box-shadow:0 6px 22px rgba(0,0,0,.16);cursor:default;box-sizing:border-box}
 .icv-node[data-selected="true"]{border-color:var(--dsw-alias-brand-primary);box-shadow:0 0 0 1px var(--dsw-alias-brand-primary),0 8px 26px rgba(0,0,0,.2)}
 .icv-node:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
@@ -748,6 +1106,7 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-node-head .icv-node-head-close{display:flex;width:20px;height:20px;flex:none;padding:0;margin-left:auto;margin-right:-1px}
 .icv-node-head .icv-node-head-close .icv-icon-btn{width:20px;height:20px}
 .icv-node-head-title{display:block;min-width:60px;max-width:220px;flex:0 1 auto;margin:-3px -2px;padding:2px 5px;font:inherit;font-size:11px;font-weight:600;line-height:1.4;color:var(--dsw-alias-label-primary);border:1px solid transparent;border-radius:5px;background:transparent;cursor:text;text-overflow:ellipsis}
+.icv-node-head span.icv-node-head-title{cursor:inherit;white-space:nowrap;overflow:hidden}
 .icv-node-head-title:hover{border-color:var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1)}
 .icv-node-head-title:focus{outline:none;cursor:text;border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-bg-layer-1);max-width:260px}
 .icv-node-head:active{cursor:grabbing}
@@ -809,6 +1168,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-node[data-kind="text"]{background:var(--dsw-alias-bg-layer-1)}
 .icv-node[data-kind="text"] .icv-node-head{border-bottom:0}
 .icv-node[data-kind="text"] .icv-text{min-height:132px}
+.icv-text-caption{padding:7px 10px 0;color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.5}
+.icv-linked{margin:6px 9px;border-radius:6px;background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1)}
+.icv-linked .icv-text{display:block;min-height:48px;max-height:180px;padding:4px 10px 8px;border:0}
+.icv-node[data-kind="merge"] .icv-text{border:0}
+.icv-node:is([data-kind="text"],[data-kind="file"],[data-kind="merge"]) .icv-port{border-color:var(--dsw-alias-brand-primary)}
 .icv-port-hidden{display:none !important}
 .icv-thumb-wrap:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
 .icv-history{padding:0 9px 8px;display:flex;flex-direction:column;gap:5px}
@@ -840,7 +1204,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-marquee{position:absolute;z-index:8;pointer-events:none;border:1px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);border-radius:2px}
 .icv-minimap-node{position:absolute;border-radius:2px;background:var(--dsw-alias-border-l2)}
 .icv-minimap-view{position:absolute;border:1px solid var(--dsw-alias-brand-primary);border-radius:2px;background:transparent}
-.icv-hint{position:absolute;left:12px;bottom:12px;font-size:11px;color:var(--dsw-alias-label-secondary);pointer-events:none;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:3px 8px;opacity:.9}
+.icv-hint{position:absolute;left:12px;bottom:12px;max-width:calc(100% - 216px);font-size:11px;color:var(--dsw-alias-label-secondary);pointer-events:none;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:3px 8px;opacity:.9}
 .icv-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:24px;pointer-events:none}
 .icv-empty h3{margin:0;font-size:15px}
 .icv-empty p{margin:0;max-width:440px;font-size:12px;line-height:1.75;color:var(--dsw-alias-label-secondary)}
@@ -909,7 +1273,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-keystrip-badge-ok{color:var(--dsw-alias-state-success-primary)}
 .icv-keystrip-input{height:24px;width:150px;font-size:11px}
 .icv-keystrip .icv-btn{height:24px;padding:0 8px;font-size:11px}
-.icv-addmenu{position:absolute;z-index:70;width:300px;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 16px 44px rgba(0,0,0,.34);padding:8px;display:flex;flex-direction:column;gap:2px;max-height:min(70vh,520px);overflow:auto}
+.icv-addmenu{position:absolute;z-index:70;box-sizing:border-box;width:min(318px,100% - 16px);border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 16px 44px rgba(0,0,0,.34);padding:8px;display:flex;flex-direction:column;gap:2px;max-height:min(70vh,520px,100% - 16px);overflow:auto}
+.icv-addmenu>*{flex:none}
 .icv-addmenu-head{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 8px;font-size:12px;color:var(--dsw-alias-label-secondary)}
 .icv-addmenu-search{display:flex;align-items:center;gap:6px;padding:0 6px}
 .icv-addmenu-item{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:0;border-radius:8px;background:none;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;cursor:pointer;text-align:left}
@@ -946,6 +1311,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       chevronRight: 'M9 6l6 6-6 6',
       import: 'M12 15V4m0 0 4 4m-4-4-4 4M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1',
       text: 'M5 6h14M5 6v2M19 6v2M12 6v13M9 19h6',
+      file: 'M14 3H5v18h14V8l-5-5v5h5M9 12h6M9 16h6',
+      merge: 'M3 5h3c4 0 4 7 8 7h7M3 19h3c4 0 4-7 8-7M17 8l4 4-4 4',
       plus: 'M12 5v14M5 12h14',
       search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.6-3.6',
       expand: 'M4 9V5a1 1 0 0 1 1-1h4M20 9V5a1 1 0 0 0-1-1h-4M4 15v4a1 1 0 0 0 1 1h4M20 15v4a1 1 0 0 1-1 1h-4',
@@ -1010,6 +1377,47 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         icon === undefined ? null : h(Icon, { name: icon }),
         children === undefined || children === null ? null : h('span', null, children),
       )
+    }
+
+    function GroupFrame({ group, bounds, selected, onSelect, onMove, onRename, onUngroup, stageRef, t }) {
+      const [draft, setDraft] = useState(null)
+      const cancelled = useRef(false)
+      return h('div', {
+        className: 'icv-group', style: bounds, 'data-selected': selected, 'data-group-id': group.id,
+      }, h('div', {
+        className: 'icv-group-head', title: t('group.move'),
+        onPointerDown: event => {
+          if (event.button === 0 && !event.target.closest('input,button')) onMove(event, group.nodeIds)
+        },
+      },
+      h(Icon, { name: 'layout', size: 16 }),
+      h('input', {
+        className: 'icv-node-head-title', value: draft ?? group.name, maxLength: 60,
+        title: t('group.rename'), 'aria-label': t('group.rename'), spellCheck: false,
+        onFocus: event => {
+          cancelled.current = false
+          onSelect(group.nodeIds)
+          event.currentTarget.select()
+        },
+        onChange: event => setDraft(event.target.value),
+        onKeyDown: event => {
+          event.stopPropagation()
+          if (event.nativeEvent.isComposing) return
+          if (event.key === 'Escape' || event.key === 'Enter') {
+            event.preventDefault()
+            cancelled.current = event.key === 'Escape'
+            stageRef.current?.focus({ preventScroll: true })
+          }
+        },
+        onBlur: event => {
+          const name = event.currentTarget.value.trim()
+          if (!cancelled.current && name && name !== group.name) onRename(group.id, name)
+          setDraft(null)
+        },
+      }),
+      h('span', { className: 'icv-chip' }, group.nodeIds.length),
+      h(Button, { ghost: true, small: true, onClick: () => onUngroup(group.id) }, t('group.ungroup')),
+      ))
     }
 
     function IconButton({ name, title, onClick, disabled }) {
@@ -3284,28 +3692,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
     }
 
     /* ------------------------------------------------------------------ *
-     * Add-node menu (a double-click on empty canvas)
+     * Canvas menu for adding nodes and managing groups
      * ------------------------------------------------------------------ */
 
-    /**
-     * The menu LibTV shows when the empty canvas is double-clicked.
-     *
-     * It exists so the board states its own vocabulary: the first node a user
-     * adds is often a text note or an upload, neither of which a bare
-     * "new generation card" ever offered.
-     */
-    function AddNodeMenu({ x, y, t, onPick, onClose }) {
+    function AddNodeMenu({ x, y, t, source, groupId, selectionSize, onPick, onClose }) {
       const [query, setQuery] = useState('')
       const menuRef = useRef(null)
       const inputRef = useRef(null)
 
       const items = useMemo(
-        () => [
-          { id: 'text', icon: 'text', label: t('menu.text'), group: 'node' },
-          { id: 'image', icon: 'imagePlus', label: t('menu.image'), group: 'node' },
-          { id: 'upload', icon: 'upload', label: t('menu.upload'), group: 'material' },
-        ],
-        [t],
+        () => canvasMenuItems(t, source, groupId, selectionSize),
+        [t, source, groupId, selectionSize],
       )
       const filtered = useMemo(() => {
         const needle = query.trim().toLowerCase()
@@ -3313,13 +3710,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         return items.filter((item) => item.label.toLowerCase().includes(needle))
       }, [items, query])
 
+      React.useLayoutEffect(() => {
+        const menu = menuRef.current
+        const stage = menu.parentElement
+        const place = () => {
+          menu.style.left = `${clamp(x, 8, Math.max(8, stage.clientWidth - menu.offsetWidth - 8))}px`
+          menu.style.top = `${clamp(y, 8, Math.max(8, stage.clientHeight - menu.offsetHeight - 8))}px`
+        }
+        place()
+        const observer = new ResizeObserver(place)
+        observer.observe(stage)
+        return () => observer.disconnect()
+      }, [x, y, items])
+
       useEffect(() => {
-        inputRef.current?.focus?.()
+        inputRef.current?.focus({ preventScroll: true })
         const onPointer = (event) => {
           if (menuRef.current !== null && !menuRef.current.contains(event.target)) onClose()
         }
         const onKey = (event) => {
-          if (event.key === 'Escape') onClose()
+          if (event.key === 'Escape') {
+            menuRef.current?.parentElement?.focus({ preventScroll: true })
+            onClose()
+          }
         }
         // Capture so the stage's own pointer-down pan does not close first.
         window.addEventListener('pointerdown', onPointer, true)
@@ -3332,6 +3745,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       const nodes = filtered.filter((item) => item.group === 'node')
       const material = filtered.filter((item) => item.group === 'material')
+      const actions = filtered.filter((item) => item.group === 'action')
+      const title = t(items[0]?.group === 'action' ? 'menu.canvas' : 'menu.title')
 
       const row = (item) =>
         h(
@@ -3351,16 +3766,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         {
           ref: menuRef,
           className: 'icv-addmenu',
-          style: { left: `${String(x)}px`, top: `${String(y)}px` },
           role: 'menu',
-          'aria-label': t('action.addNode'),
+          'aria-label': title,
           onPointerDown: (event) => event.stopPropagation(),
           onDoubleClick: (event) => event.stopPropagation(),
         },
         h(
           'div',
           { className: 'icv-addmenu-head' },
-          h('span', null, t('menu.title')),
+          h('span', null, title),
           h('div', { className: 'icv-addmenu-search' }, h(Icon, { name: 'search', size: 14 })),
         ),
         h(
@@ -3373,12 +3787,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             placeholder: t('menu.search'),
             onChange: (event) => setQuery(event.target.value),
             onKeyDown: (event) => {
-              if (event.key !== 'Enter' || filtered.length === 0) return
+              if (event.nativeEvent.isComposing || event.key !== 'Enter') return
               event.preventDefault()
-              onPick(filtered[0].id)
+              const id = menuEnterItem(filtered, query)
+              if (id) onPick(id)
             },
           }),
         ),
+        ...actions.map(row),
+        actions.length && nodes.length ? h('div', { className: 'icv-addmenu-sep' }) : null,
         nodes.length > 0 ? h('div', { className: 'icv-addmenu-group' }, t('action.addNode')) : null,
         ...nodes.map(row),
         material.length > 0 ? h('div', { className: 'icv-addmenu-sep' }) : null,
@@ -3429,12 +3846,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   className: 'icv-refpop-item',
                   onClick: () => onPick(candidate),
                 },
-                h('img', { className: 'icv-refpop-thumb', src: assetUrl(candidate.assetId), alt: '' }),
+                candidate.isText ? h(Icon, { name: candidate.kind, size: 18 }) : h('img', { className: 'icv-refpop-thumb', src: assetUrl(candidate.assetId), alt: '' }),
                 h(
                   'span',
                   { style: { minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   candidate.label,
-                  h('span', { className: 'icv-refpop-sub' }, ` · ${String(candidate.width ?? '')}×${String(candidate.height ?? '')}`),
+                  candidate.isText ? null : h('span', { className: 'icv-refpop-sub' }, ` · ${String(candidate.width ?? '')}×${String(candidate.height ?? '')}`),
                 ),
               ),
             ),
@@ -3445,7 +3862,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Prompt editor — the inline textarea and its expanded modal twin
      * ------------------------------------------------------------------ */
 
-    function PromptEditor({ node, t, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings }) {
+    function PromptEditor({ node, t, graph, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings }) {
+      const inputCount = graph.inputs(node.id).length
+      const linked = graph.linked(node.id)
       const areaRef = useRef(null)
       const [picking, setPicking] = useState(false)
       const parsed = { ratio: ratioOfNode(node), resolution: resolutionOfNode(node) }
@@ -3476,6 +3895,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       return h(
         'div',
         { className: expanded ? 'icv-expanded-inner' : undefined },
+        inputCount ? h('div', { className: 'icv-linked' },
+          h('div', { className: 'icv-text-caption' }, t('text.linked', { n: inputCount })),
+          linked === null ? h('div', { className: 'icv-node-error' }, t('text.invalid')) : h('textarea', {
+            className: 'icv-text', readOnly: true, value: linked, rows: 3,
+            placeholder: t('text.blank'), 'aria-label': t('text.linked', { n: inputCount }),
+            onPointerDown: (event) => event.stopPropagation(),
+            onKeyDown: (event) => event.stopPropagation(),
+          }),
+        ) : null,
         h(
           'div',
           { className: 'icv-prompt-wrap' },
@@ -3483,7 +3911,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ref: areaRef,
             className: 'icv-prompt',
             value: node.prompt ?? '',
-            placeholder: t('prompt.placeholder'),
+            placeholder: linked ? t('text.optional') : t('prompt.placeholder'),
             spellCheck: false,
             autoFocus: expanded,
             style: expanded ? { minHeight: '200px', maxHeight: '52vh', fontSize: '14px', padding: '14px' } : undefined,
@@ -3696,7 +4124,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Expanded prompt modal
      * ------------------------------------------------------------------ */
 
-    function PromptModal({ node, t, candidates, onPatch, onReference, onClose, onGenerate, busy, modelOptions, onOpenSettings }) {
+    function PromptModal({ node, t, graph, candidates, onPatch, onReference, onClose, onGenerate, busy, modelOptions, onOpenSettings }) {
       // The inner editor swallows Escape to close its own @ picker, so the modal
       // listens in the capture phase and closes unless a picker is open.
       useEffect(() => {
@@ -3730,6 +4158,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             h(PromptEditor, {
               node,
               t,
+              graph,
               expanded: true,
               candidates,
               onPatch,
@@ -3758,14 +4187,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
     /**
      * One card on the board.
      *
-     * Two shapes share the frame: a text note that only holds prose, and an
-     * image node that holds a result plus the tools that make one. Both expose
-     * a dot on the right edge so a line can carry them into another node.
+     * Text, file and merge cards output prose. Image and material cards output pictures.
      */
     function NodeCard(props) {
       const { node, t, selected, references } = props
       const cardRef = useRef(null)
-      const isText = node.kind === 'text'
+      const isText = isTextSource(node)
+      const merging = node.kind === 'merge'
       const width = node.baseWidth ?? (isText ? TEXT_WIDTH : IMAGE_WIDTH)
       const busy = node.status === 'busy'
       /** An upscale of this picture is running somewhere else. */
@@ -3787,7 +4215,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }
       const ratio = hasImage && node.width > 0 && node.height > 0 ? node.height / node.width : 0.68
       const imageHeight = hasImage ? clamp(width * ratio, 120, width * 1.6) : 0
-      const linkable = isText ? (node.text ?? '').trim() !== '' : hasImage
+      const linkable = isText || hasImage
 
       useEffect(() => {
         const element = cardRef.current
@@ -3799,48 +4227,64 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         return () => observer.disconnect()
       }, [node.id, props.registerSize, width, busy, hasImage, isAsset])
 
-      const titleText = isText ? t('node.text') : isAsset ? `${t('node.asset')} ${props.ordinal}` : node.title ?? `${t('node.image')} ${props.ordinal}`
-      /**
-       * What the title field holds while it is being typed in.
-       *
-       * Uncontrolled by design: `defaultValue` seeds it, the typed value lives
-       * here so React never re-applies a stale one, and the document is updated
-       * in place without replacing the card object (see `onRenameTitle`).
-       */
-      const titleValue = typeof node.headTitle === 'string' ? node.headTitle : titleText
+      const [editingTitle, setEditingTitle] = useState(false)
+      const defaultTitle = isText ? node.fileName || t(`menu.${node.kind}`)
+        : `${t(isAsset ? 'node.asset' : 'node.image')} ${props.ordinal}`
+      const titleText = [node.headTitle, node.title].find(name => typeof name === 'string' && name.trim()) || defaultTitle
+
+      const beginTitleEdit = event => {
+        event.stopPropagation()
+        if (event.button === 0 && !togglesSelection(event)) setEditingTitle(true)
+      }
+      const onTitleKey = event => {
+        event.stopPropagation()
+        if (event.nativeEvent.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return
+        event.preventDefault()
+        if (event.key === 'Escape') event.currentTarget.value = titleText
+        cardRef.current.focus({ preventScroll: true })
+      }
+      const finishTitleEdit = event => {
+        const name = event.currentTarget.value.trim()
+        setEditingTitle(false)
+        if (name && name !== titleText.trim()) props.onPatch(node.id, { title: name, headTitle: name })
+      }
+
+      const onCardDown = (event) => {
+        if (event.button !== 0) return
+        if (event.target.closest('button,input,textarea,select,a')) {
+          props.onSelect(node.id, event)
+          return
+        }
+        props.onMoveStart(event, node)
+      }
+
+      const onThumbDown = (event) => {
+        if (!togglesSelection(event)) event.stopPropagation()
+      }
+      const onThumbClick = (event) => {
+        if (togglesSelection(event)) return
+        if (hasImage || isAsset) props.onPreview(node)
+        else props.onExpand(node.id)
+      }
 
       const head = h(
         'div',
         {
           className: 'icv-node-head',
         },
-        h(Icon, { name: isText ? 'text' : isAsset ? 'image' : 'sparkleImage', size: 13 }),
-        /**
-         * The title is the card's own name and it is editable.
-         *
-         * Slices, upscales and plain pictures all get a name; it is the only
-         * handle a person has on a board of near-identical thumbnails.
-         *
-         * Deliberately uncontrolled, with `defaultValue` and a local store:
-         * a controlled value was re-applied by React right after the editor
-         * that drives it had already reverted it in place, which put the old
-         * text back on every keystroke. The document is written through
-         * `onRenameTitle`, which does not take a copy of the card.
-         */
-        h('input', {
-          className: 'icv-node-head-title',
-          defaultValue: titleValue,
-          title: `${t('node.titleHint')}：${titleText}`,
-          spellCheck: false,
-          'aria-label': t('node.title'),
-          maxLength: 60,
-          onPointerDown: (event) => event.stopPropagation(),
-          onKeyDown: (event) => {
-            event.stopPropagation()
-            if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
-          },
-          onChange: (event) => props.onRenameTitle(node.id, event.target.value),
-        }),
+        h(Icon, { name: isText ? node.kind : isAsset ? 'image' : 'sparkleImage', size: 13 }),
+        editingTitle
+          ? h('input', {
+              className: 'icv-node-head-title', defaultValue: titleText, maxLength: 60,
+              autoFocus: true, spellCheck: false, 'aria-label': t('node.title'),
+              onFocus: event => event.currentTarget.select(),
+              onPointerDown: event => event.stopPropagation(),
+              onKeyDown: onTitleKey, onBlur: finishTitleEdit,
+            })
+          : h('span', {
+              className: 'icv-node-head-title', title: `${titleText} · ${t('node.titleHint')}`,
+              onDoubleClick: beginTitleEdit,
+            }, titleText),
         busy ? h('span', { className: 'icv-chip icv-chip-warn' }, t('status.generating')) : null,
         !busy && node.status === 'error' ? h('span', { className: 'icv-chip icv-chip-error' }, t('status.failed')) : null,
         historyIndex.total > 1
@@ -3856,24 +4300,21 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       /* ----- text node ----- */
 
       if (isText) {
+        const value = merging ? props.graph.output(node.id) : node.text ?? ''
+        const inputCount = props.graph.inputs(node.id).length
         return h(
           'div',
           {
             ref: cardRef,
             className: 'icv-node',
             'data-node-id': node.id,
-            'data-kind': 'text',
+            'data-kind': node.kind,
             'data-selected': selected ? 'true' : 'false',
             tabIndex: 0,
             role: 'group',
-            'aria-label': `${t('node.text')} ${(node.text ?? '').slice(0, 40)}`,
+            'aria-label': `${titleText} ${(value ?? '').slice(0, 40)}`,
             style: { left: node.x, top: node.y, width },
-            onPointerDown: (event) => {
-              if (event.button !== 0) return
-              props.onSelect(node.id, event)
-              if (event.target.closest?.('button,input,textarea,select,a,textarea') !== null) return
-              props.onMoveStart(event, node)
-            },
+            onPointerDown: onCardDown,
             onFocus: () => props.onSelect(node.id),
             onKeyDown: (event) => props.onArrows(event, node),
           },
@@ -3881,26 +4322,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h(
             'div',
             { className: 'icv-node-body' },
+            merging ? h('div', { className: 'icv-text-caption' }, t('merge.inputs', { n: inputCount })) : null,
+            value === null ? h('div', { className: 'icv-node-error' }, t('text.invalid')) : null,
             h('textarea', {
               className: 'icv-text',
-              value: node.text ?? '',
-              placeholder: t('node.textPlaceholder'),
+              'aria-label': titleText,
+              value: value ?? '',
+              readOnly: merging,
+              placeholder: value === null ? '' : merging ? t(inputCount ? 'text.blank' : 'merge.hint') : t('node.textPlaceholder'),
               spellCheck: false,
-              onChange: (event) => props.onPatch(node.id, { text: event.target.value }),
+              onChange: merging ? undefined : (event) => props.onPatch(node.id, { text: event.target.value }),
+              onKeyDown: (event) => event.stopPropagation(),
               onPointerDown: (event) => {
                 props.onSelect(node.id, event)
                 event.stopPropagation()
               },
             }),
           ),
-          linkable
-            ? h('div', {
-                className: 'icv-port icv-port-out',
-                title: t('action.asReference'),
-                onPointerDown: (event) => props.onLinkStart(event, node),
-              })
-            : null,
-          h('div', { className: 'icv-port icv-port-in icv-port-hidden', title: t('label.references') }),
+          h('div', {
+            className: 'icv-port icv-port-out',
+            title: t('text.output'),
+            onPointerDown: (event) => props.onLinkStart(event, node),
+          }),
+          merging ? h('div', { className: 'icv-port icv-port-in', title: t('merge.hint') }) : null,
           h('div', { className: 'icv-resize', onPointerDown: (event) => props.onResize(event, node) }),
         )
       }
@@ -3918,14 +4362,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             'data-selected': selected ? 'true' : 'false',
             tabIndex: 0,
             role: 'group',
-            'aria-label': `${t('node.asset')} ${props.ordinal}`,
+            'aria-label': titleText,
             style: { left: node.x, top: node.y, width },
-            onPointerDown: (event) => {
-              if (event.button !== 0) return
-              props.onSelect(node.id, event)
-              if (event.target.closest?.('button,input,textarea,select,a') !== null) return
-              props.onMoveStart(event, node)
-            },
+            onPointerDown: onCardDown,
             onFocus: () => props.onSelect(node.id),
             onKeyDown: (event) => props.onArrows(event, node),
           },
@@ -3940,14 +4379,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 'data-empty': hasImage ? 'false' : 'true',
                 role: 'button',
                 tabIndex: 0,
-                onClick: () => props.onPreview(node),
+                onClick: onThumbClick,
                 onContextMenu: (event) => {
                   if (!hasImage) return
                   event.preventDefault()
                   event.stopPropagation()
                   props.onImageMenu(event, node)
                 },
-                onPointerDown: (event) => event.stopPropagation(),
+                onPointerDown: onThumbDown,
                 onKeyDown: (event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault()
@@ -4037,14 +4476,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           'data-selected': selected ? 'true' : 'false',
           tabIndex: 0,
           role: 'group',
-          'aria-label': `${t('node.image')} ${props.ordinal}`,
+          'aria-label': titleText,
           style: { left: node.x, top: node.y, width },
-          onPointerDown: (event) => {
-            if (event.button !== 0) return
-            props.onSelect(node.id, event)
-            if (event.target.closest?.('button,input,textarea,select,a') !== null) return
-            props.onMoveStart(event, node)
-          },
+          onPointerDown: onCardDown,
           onFocus: () => props.onSelect(node.id),
           onKeyDown: (event) => props.onArrows(event, node),
         },
@@ -4063,14 +4497,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               // Clicking the picture shows the picture. The prompt editor still
               // has its own ⤢ button, so one click never hides the result the
               // user just clicked on.
-              onClick: () => (hasImage ? props.onPreview(node) : props.onExpand(node.id)),
+              onClick: onThumbClick,
               onContextMenu: (event) => {
                 if (!hasImage) return
                 event.preventDefault()
                 event.stopPropagation()
                 props.onImageMenu(event, node)
               },
-              onPointerDown: (event) => event.stopPropagation(),
+              onPointerDown: onThumbDown,
               onKeyDown: (event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault()
@@ -4107,7 +4541,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     'div',
                     { className: 'icv-thumb-empty' },
                     h(Icon, { name: 'image', size: 34 }),
-                    hasImage ? null : h('div', null, t('prompt.placeholder')),
+                    props.graph.inputs(node.id).length ? null : h('div', null, t('prompt.placeholder')),
                   ),
             /* Blur while the provider works, the same as a material card. */
             upscaling && !busy
@@ -4153,6 +4587,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h(PromptEditor, {
             node,
             t,
+            graph: props.graph,
             expanded: false,
             candidates,
             busy,
@@ -4202,7 +4637,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           style: linkable ? undefined : { display: 'none' },
           onPointerDown: (event) => props.onLinkStart(event, node),
         }),
-        h('div', { className: 'icv-port icv-port-in', title: t('label.references') }),
+        h('div', { className: 'icv-port icv-port-in', title: t('text.input') }),
         h('div', { className: 'icv-resize', onPointerDown: (event) => props.onResize(event, node) }),
       )
     }
@@ -4312,7 +4747,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           canvasPanelCount -= 1
         }
       }, [])
-      const [doc, setDoc] = useState({ nodes: [], edges: [], view: { x: 60, y: 60, k: 1 } })
+      const [doc, setDoc] = useState({ nodes: [], edges: [], groups: [], view: { x: 60, y: 60, k: 1 } })
       const [settings, setSettings] = useState(null)
       const [loaded, setLoaded] = useState(false)
       const [loadError, setLoadError] = useState('')
@@ -4337,7 +4772,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        */
       const setSelected = useCallback((value, event) => {
         setSelectedIds((current) => {
-          const additive = event !== undefined && event !== null && (event.ctrlKey || event.metaKey || event.shiftKey)
+          const additive = event && togglesSelection(event)
           const next = typeof value === 'function' ? value(current.size === 1 ? [...current][0] : null) : value
           if (next === null || next === undefined) return current.size === 0 ? current : new Set()
           if (Array.isArray(next)) return new Set(next)
@@ -4387,6 +4822,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [libraryOpen, setLibraryOpen] = useState(false)
       const [pendingDelete, setPendingDelete] = useState(null)
       const [panning, setPanning] = useState(false)
+      const panRef = useRef(null)
       const [link, setLink] = useState(null)
       const [sizes, setSizes] = useState({})
       /** Mirror for the pointer handlers, which must not read stale sizes. */
@@ -4414,8 +4850,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const focusRequest = useRef(null)
       /** Where a file picked from "Upload" should land on the board. */
       const uploadOrigin = useRef(null)
-      /** The card a line was pulled from, when "Upload" finished a link gesture. */
-      const uploadFrom = useRef(null)
+      function pickFiles(point, textOnly = false) {
+        if (!fileRef.current) return
+        uploadOrigin.current = point
+        fileRef.current.accept = textOnly ? TEXT_ACCEPT : UPLOAD_ACCEPT
+        fileRef.current.click()
+      }
 
       const modalOpen =
         preview !== null || cropTarget !== null || gridTarget !== null || upscaleTarget !== null || annotateTarget !== null || expandedNode !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
@@ -4447,6 +4887,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         for (const node of doc.nodes) map.set(node.id, node)
         return map
       }, [doc.nodes])
+      const graph = useMemo(() => textGraph(nodesById, doc.edges), [nodesById, doc.edges])
 
       const registerSize = useCallback((id, size) => {
         setSizes((current) => {
@@ -4528,8 +4969,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           }
           if (cancelled) return
           setDoc({
-            nodes: Array.isArray(board.nodes) ? board.nodes.map(migrateNode) : [],
-            edges: Array.isArray(board.edges) ? board.edges : [],
+            ...migrateBoard(board),
             view: board.view ?? { x: 60, y: 60, k: 1 },
           })
           loadedOk.current = true
@@ -4603,29 +5043,28 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       /* ----- document mutations ----- */
 
+      const arrangeGroup = useCallback(() => {
+        const groupId = newId('group')
+        const measured = sizesRef.current
+        setDoc(current => arrangeSelection(current, selectedIds, measured, groupId, t))
+        scheduleSave()
+      }, [selectedIds, scheduleSave, t])
+
+      const renameGroup = (id, name) => {
+        setDoc(current => ({ ...current, groups: current.groups.map(group => group.id === id ? { ...group, name } : group) }))
+        scheduleSave()
+      }
+
+      const ungroup = id => {
+        setDoc(current => ({ ...current, groups: current.groups.filter(group => group.id !== id) }))
+        setSelected(null)
+        stageRef.current?.focus({ preventScroll: true })
+        scheduleSave()
+      }
+
       const patchNode = useCallback(
         (id, patch) => {
           setDoc((current) => ({ ...current, nodes: current.nodes.map((node) => (node.id === id ? { ...node, ...patch } : node)) }))
-          scheduleSave()
-        },
-        [scheduleSave],
-      )
-
-      /**
-       * Rename a card from its title field.
-       *
-       * Unlike `patchNode` this never copies the card: it sets `title` (the
-       * name) and `headTitle` (what the field shows) on the live object and
-       * leaves the document alone, so React has nothing new to render and the
-       * keystroke is not undone. A cleared name falls back to the default label
-       * the next time the card is drawn from scratch.
-       */
-      const renameTitle = useCallback(
-        (id, value) => {
-          const node = docRef.current.nodes.find((entry) => entry.id === id)
-          if (node === undefined) return
-          node.title = value
-          node.headTitle = value
           scheduleSave()
         },
         [scheduleSave],
@@ -4649,6 +5088,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ...current,
             nodes: current.nodes.filter((node) => !drop.has(node.id)),
             edges: current.edges.filter((edge) => !drop.has(edge.from) && !drop.has(edge.to)),
+            groups: detachMembers(current.groups, drop),
           }))
           setSelectedIds((current) => {
             const next = new Set([...current].filter((id) => !drop.has(id)))
@@ -4712,7 +5152,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         const onWheel = (event) => {
           // A prompt textarea scrolls itself; zooming the board underneath it
           // would be a surprise.
-          if (event.target !== stage && event.target.closest?.('[data-node-id]') !== null) return
+          if (event.target !== stage && event.target.closest?.('[data-node-id], .icv-addmenu') !== null) return
           event.preventDefault()
           const rect = stage.getBoundingClientRect()
           const px = event.clientX - rect.left
@@ -4742,47 +5182,58 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       /* ----- pan and marquee ----- */
 
-      /**
-       * Drag on empty canvas.
-       *
-       * The left button sweeps a selection box; the middle button — or the left
-       * one with Shift held — pans instead. That split is what every board of
-       * this kind does: once dragging empty space means "select", panning has to
-       * move to another gesture rather than disappear.
-       */
+      const openImageMenu = (event, node) => {
+        setSelected(node.id)
+        setImageMenu({
+          node,
+          x: Math.min(event.clientX, window.innerWidth - 210),
+          y: Math.min(event.clientY, window.innerHeight - 260),
+        })
+      }
+
+      const openCanvasMenu = (event, options = {}) => {
+        const rect = stageRef.current.getBoundingClientRect()
+        setAddMenu({
+          x: event.clientX - rect.left, y: event.clientY - rect.top,
+          world: toWorld(event.clientX, event.clientY), ...options,
+        })
+      }
+
+      // Remember the original target before pointer capture redirects release to the stage.
       const beginPan = (event) => {
-        if (event.target !== event.currentTarget) return
-        const wantsPan = event.button === 1 || event.shiftKey
-        if (event.button !== 0 && event.button !== 1) return
-        // Never start either gesture on top of a card.
-        if (event.button === 1) event.preventDefault()
+        if (panRef.current) return
+        const right = canRightDrag(event)
+        const blank = event.target === event.currentTarget || event.target.matches?.('.icv-group')
+        if (!right && (!blank || (event.button !== 0 && event.button !== 1))) return
         const startX = event.clientX
         const startY = event.clientY
-        const stage = stageRef.current
-        const rect = stage === null ? { left: 0, top: 0 } : stage.getBoundingClientRect()
-        const startView = docRef.current.view
-        const view = startView
-
-        if (wantsPan) {
-          setPanning(true)
-          const move = (moveEvent) => {
-            setDoc((current) => ({
-              ...current,
-              view: { x: startView.x + (moveEvent.clientX - startX), y: startView.y + (moveEvent.clientY - startY), k: startView.k },
-            }))
+        const stage = event.currentTarget
+        const view = docRef.current.view
+        if (right || event.button === 1 || event.shiftKey) {
+          event.preventDefault()
+          event.stopPropagation()
+          const thumb = right && event.target.closest('.icv-thumb-wrap[data-empty="false"]')
+          const cardId = right && event.target.closest('[data-node-id]')?.dataset.nodeId
+          const imageId = thumb ? cardId : null
+          const selectedCard = cardId && selectedIds.size > 1 && selectedIds.has(cardId)
+          let groupId = right ? event.target.closest('[data-group-id]')?.dataset.groupId : undefined
+          // Cards sit above the frame. A partial selection can form a new group,
+          // while a click on a whole group should target that group directly.
+          if (cardId && !thumb) {
+            const owner = docRef.current.groups?.find(group => group.nodeIds.includes(cardId))
+            if (owner && (!selectedCard || (owner.nodeIds.length === selectedIds.size &&
+                owner.nodeIds.every(id => selectedIds.has(id))))) groupId = owner.id
           }
-          const up = () => {
-            setPanning(false)
-            window.removeEventListener('pointermove', move)
-            window.removeEventListener('pointerup', up)
-            scheduleSave()
-          }
-          window.addEventListener('pointermove', move)
-          window.addEventListener('pointerup', up)
+          const canvasMenu = right && (blank || !!groupId || selectedCard)
+          panRef.current = { id: event.pointerId, startX, startY, view, imageId, canvasMenu, groupId, moved: false }
+          stage.setPointerCapture(event.pointerId)
           return
         }
 
         // Marquee: remember where it began in screen space and track the box.
+        event.preventDefault()
+        stage.focus({ preventScroll: true })
+        const rect = stage.getBoundingClientRect()
         const origin = { x: startX - rect.left, y: startY - rect.top }
         setMarquee({ x: origin.x, y: origin.y, w: 0, h: 0 })
         let live = { x: origin.x, y: origin.y, w: 0, h: 0 }
@@ -4816,6 +5267,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const b = toWorldPoint(live.x + live.w, live.y + live.h)
           const hit = new Set()
           for (const node of docRef.current.nodes) {
+            if (node.request === 'upscale') continue
             const size = sizesRef.current[node.id] ?? { width: node.baseWidth ?? IMAGE_WIDTH, height: 200 }
             const right = node.x + size.width
             const bottom = node.y + size.height
@@ -4823,29 +5275,88 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             // common gesture and should take all of them.
             if (node.x < b.x && right > a.x && node.y < b.y && bottom > a.y) hit.add(node.id)
           }
-          setSelectedIds(hit)        }
+          setSelectedIds(hit)
+        }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
+      }
+
+      const movePan = (event) => {
+        const pan = panRef.current
+        if (!pan || pan.id !== event.pointerId) return
+        const dx = event.clientX - pan.startX
+        const dy = event.clientY - pan.startY
+        if (!pan.moved) {
+          if (Math.hypot(dx, dy) < 3) return
+          pan.moved = true
+          stageRef.current?.focus({ preventScroll: true })
+          setPanning(true)
+        }
+        setDoc(current => ({ ...current, view: { ...pan.view, x: pan.view.x + dx, y: pan.view.y + dy } }))
+      }
+
+      const endPan = (event) => {
+        const pan = panRef.current
+        if (!pan || pan.id !== event.pointerId) return
+        panRef.current = null
+        if (pan.moved) {
+          setPanning(false)
+          scheduleSave()
+        } else if (event.type === 'pointerup' && pan.imageId) {
+          const node = nodesById.get(pan.imageId)
+          if (node?.assetId) openImageMenu(event, node)
+        } else if (event.type === 'pointerup' && pan.canvasMenu) {
+          openCanvasMenu(event, { groupId: pan.groupId, contextMenu: true })
+        }
       }
 
       /* ----- node gestures ----- */
 
       const beginMove = (event, node) => {
         event.stopPropagation()
-        const startX = event.clientX
-        const startY = event.clientY
+        // Native focus on a card would replace the group just selected by a modifier click.
+        if (togglesSelection(event)) {
+          event.preventDefault()
+          stageRef.current?.focus({ preventScroll: true })
+          setSelected(node.id, event)
+          return
+        }
         // Dragging a card that is part of a marquee moves the whole group; drag
         // one that is not and only it moves. That is what the picked set means.
         const group = selectedIds.has(node.id) && selectedIds.size > 1 ? [...selectedIds] : [node.id]
+        if (group.length > 1) {
+          event.preventDefault()
+          stageRef.current?.focus({ preventScroll: true })
+        } else setSelected(node.id)
+        dragMembers(event, group, node.id)
+      }
+
+      const beginGroupMove = (event, ids) => {
+        event.preventDefault()
+        event.stopPropagation()
+        stageRef.current?.focus({ preventScroll: true })
+        setSelected(ids)
+        dragMembers(event, ids)
+      }
+
+      const dragMembers = (event, group, clickedId) => {
+        const startX = event.clientX
+        const startY = event.clientY
+        const fromTitle = event.target?.matches?.('span.icv-node-head-title')
+        let moved = false
         const origins = new Map()
         for (const id of group) {
-          const entry = docRef.current.nodes.find((candidate) => candidate.id === id)
+          const entry = nodesById.get(id)
           if (entry !== undefined) origins.set(id, { x: entry.x, y: entry.y })
         }
         const zoom = docRef.current.view.k
         const move = (moveEvent) => {
+          if (moveEvent.pointerId !== event.pointerId) return
+          if (!moved && fromTitle && Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 3) return
           const dx = (moveEvent.clientX - startX) / zoom
           const dy = (moveEvent.clientY - startY) / zoom
+          if (!moved && !dx && !dy) return
+          moved = true
           setDoc((current) => ({
             ...current,
             nodes: current.nodes.map((entry) => {
@@ -4855,13 +5366,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             }),
           }))
         }
-        const up = () => {
+        const up = (upEvent) => {
+          if (upEvent.pointerId !== event.pointerId) return
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', up)
-          scheduleSave()
+          window.removeEventListener('pointercancel', up)
+          if (!moved && group.length > 1 && clickedId !== undefined) setSelected(clickedId)
+          if (moved) scheduleSave()
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
       }
 
       const beginResize = (event, node) => {
@@ -4897,7 +5412,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const beginLink = (event, node) => {
         event.stopPropagation()
         event.preventDefault()
-        if (node.assetId === undefined) return
+        if (event.button !== 0 || (!isTextSource(node) && !node.assetId)) return
         setLink({ from: node.id, x: node.x + (node.baseWidth ?? IMAGE_WIDTH), y: node.y + DOT_TOP })
         const move = (moveEvent) => {
           const point = toWorld(moveEvent.clientX, moveEvent.clientY)
@@ -4921,20 +5436,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const targetId = element?.closest?.('[data-node-id]')?.getAttribute('data-node-id')
           if (typeof targetId === 'string') {
             const target = docRef.current.nodes.find((entry) => entry.id === targetId)
-            // Only image nodes consume input; a text node is a source, never a sink.
-            if (target?.kind === 'image') addEdge(node.id, targetId)
+            if (targetId === node.id) return
+            if (!acceptsLink(node, target?.kind)) setNotice(t('text.target'))
+            else if (target.kind === 'merge' && graph.wouldCycle(node.id, targetId)) setNotice(t('text.cycle'))
+            else addEdge(node.id, targetId)
             return
           }
           // Empty space: offer to make the card it should connect to.
-          const stage = stageRef.current
-          if (stage === null) return
-          const rect = stage.getBoundingClientRect()
-          setAddMenu({
-            x: clamp(upEvent.clientX - rect.left, 8, Math.max(8, rect.width - 310)),
-            y: clamp(upEvent.clientY - rect.top, 8, Math.max(8, rect.height - 340)),
-            world: toWorld(upEvent.clientX, upEvent.clientY),
-            from: node.id,
-          })
+          if (stageRef.current) openCanvasMenu(upEvent, { from: node.id })
         }
         window.addEventListener('pointermove', move)
         window.addEventListener('pointerup', up)
@@ -4960,21 +5469,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }, [])
 
       const uploadFiles = useCallback(
-        async (files, at, from) => {
-          const images = files.filter((file) => file.type.startsWith('image/'))
-          if (images.length === 0) return
+        async (files, at) => {
           const origin = at ?? toWorldFromCentre()
           let index = 0
-          for (const file of images) {
+          for (const file of files) {
             if (file.size > UPLOAD_MAX_BYTES) {
               setNotice(`${t('error.upload')}：${file.name} ${t('error.tooLarge')}`)
               continue
             }
             try {
+              if (!file.type.startsWith('image/')) {
+                const text = await readTextFile(file, t)
+                addNode({
+                  id: newId('file'), kind: 'file', fileName: file.name, text,
+                  x: Math.round(origin.x + index * 40), y: Math.round(origin.y + index * 40),
+                  baseWidth: TEXT_WIDTH, status: 'ready',
+                })
+                index += 1
+                continue
+              }
               const asset = await uploadBlob(file, file.type)
               // A dropped or pasted file is material, not a prompt: it gets the
               // plain picture node with no generation controls.
-              const created = addNode({
+              addNode({
                 id: newId('ast'),
                 kind: 'asset',
                 x: Math.round(origin.x + index * 40),
@@ -4986,15 +5503,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 history: [asset.id],
                 status: 'ready',
               })
-              // An upload that finished a line gesture connects to its source.
-              if (typeof from === 'string' && index === 0) addEdge(from, created.id)
             } catch (caught) {
               setNotice(`${t('error.upload')}：${errText(caught)}`)
             }
             index += 1
           }
         },
-        [addEdge, addNode, t, toWorldFromCentre, uploadBlob],
+        [addNode, t, toWorldFromCentre, uploadBlob],
       )
 
       /** Repoint a node at another stored asset and adopt its real size. */
@@ -5140,14 +5655,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           }))
           // Extra results of one batch become their own cards to the right, so a
           // four-image generation is visible instead of hidden behind a history.
+          const textInputs = docRef.current.edges.filter((edge) => edge.to === job.nodeId &&
+            isTextSource(docRef.current.nodes.find((entry) => entry.id === edge.from)))
           images.slice(1).forEach((image, index) => {
-            addNode({
+            const copy = addNode({
               id: newId('img'),
               kind: 'image',
               x: node.x + (node.baseWidth ?? IMAGE_WIDTH) + 90,
               y: node.y + index * 260,
               baseWidth: IMAGE_WIDTH,
               prompt: node.prompt ?? '',
+              model: node.model ?? DEFAULT_MODEL,
               size: node.size ?? '',
               resolution: node.resolution,
               thinking: node.thinking,
@@ -5160,6 +5678,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               history: [image.id],
               status: 'ready',
             })
+            for (const edge of textInputs) addEdge(edge.from, copy.id)
           })
           scheduleSave()
         },
@@ -5291,23 +5810,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const generate = useCallback(
         async (nodeId) => {
           const node = docRef.current.nodes.find((entry) => entry.id === nodeId)
-          if (node === undefined || node.kind === 'text') return
-          const incoming = docRef.current.edges
-            .filter((edge) => edge.to === nodeId)
-            .map((edge) => docRef.current.nodes.find((entry) => entry.id === edge.from))
-            .filter((entry) => entry !== undefined)
-          const references = incoming
-            .filter((entry) => entry.kind !== 'text' && typeof entry.assetId === 'string')
-            .map((entry) => entry.assetId)
-          const contextNotes = incoming
-            .filter((entry) => entry.kind === 'text' && (entry.text ?? '').trim() !== '')
-            .map((entry) => (entry.text ?? '').trim())
-          const own = (node.prompt ?? '').trim()
-          if (own === '' && contextNotes.length === 0) {
-            patchNode(nodeId, { status: 'error', error: t('prompt.empty') })
+          if (node?.kind !== 'image') return
+          const prompt = imagePrompt(node, graph)
+          if (!prompt) {
+            patchNode(nodeId, { status: 'error', error: t(prompt === null ? 'text.invalid' : 'prompt.empty') })
             return
           }
-          const prompt = [own, ...contextNotes].filter((part) => part !== '').join('\n\n')
+          const references = docRef.current.edges
+            .filter((edge) => edge.to === nodeId)
+            .map((edge) => nodesById.get(edge.from))
+            .filter((entry) => !isTextSource(entry) && typeof entry?.assetId === 'string')
+            .map((entry) => entry.assetId)
           const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
           const byPair = usesRatioPair(modelId)
           patchNode(nodeId, { status: 'busy', error: '' })
@@ -5341,7 +5854,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             patchNode(nodeId, { status: 'error', error: `${t('error.generate')}：${errText(caught)}` })
           }
         },
-        [patchNode, pollJobs, t],
+        [graph, nodesById, patchNode, pollJobs, t],
       )
 
       /* ----- node factories ----- */
@@ -5378,14 +5891,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       )
 
       const addTextNode = useCallback(
-        (point) => {
+        (point, kind) => {
           const node = {
-            id: newId('txt'),
-            kind: 'text',
+            id: newId(kind),
+            kind,
             x: Math.round(point.x),
             y: Math.round(point.y),
             baseWidth: TEXT_WIDTH,
-            text: '',
+            text: kind === 'text' ? '' : undefined,
             status: 'ready',
           }
           addNode(node)
@@ -5441,14 +5954,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               width: entry.width,
               height: entry.height,
               label:
-                entry.kind === 'text'
-                  ? `${t('node.text')}：${(entry.text ?? '').trim().slice(0, 18) || '…'}`
+                isTextSource(entry)
+                  ? `${entry.fileName ?? t(`menu.${entry.kind}`)} · ${graph.output(entry.id)?.slice(0, 18) || '…'}`
                   : `${t('node.image')} ${String(index + 1)}`,
-              isText: entry.kind === 'text',
-              text: entry.text ?? '',
+              kind: entry.kind,
+              isText: isTextSource(entry),
+              text: graph.output(entry.id),
             }))
-            .filter((entry) => entry.isText || typeof entry.assetId === 'string'),
-        [t],
+            .filter((entry) => entry.isText ? Boolean(entry.text) : typeof entry.assetId === 'string'),
+        [graph, t],
       )
 
       /** Attach a picked candidate: an image becomes an edge, text is quoted in. */
@@ -5458,7 +5972,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // The typed "@" was only the trigger; drop it once the pick lands.
           const current = (node?.prompt ?? '').replace(/@\s*$/u, '')
           if (candidate.isText) {
-            const quote = (candidate.text ?? '').trim().slice(0, 400)
+            const quote = candidate.text.trim()
             const separator = current.trim() === '' || /[\s\n，。]$/u.test(current) ? '' : '\n'
             patchNode(nodeId, { prompt: `${current}${separator}${quote}` })
             return
@@ -5506,20 +6020,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           setDoc((current) => ({ ...current, view: { x: 60, y: 60, k: 1 } }))
           return
         }
-        let minX = Infinity
-        let minY = Infinity
-        let maxX = -Infinity
-        let maxY = -Infinity
-        for (const node of nodes) {
-          const size = sizes[node.id] ?? { width: node.baseWidth ?? IMAGE_WIDTH, height: 240 }
-          minX = Math.min(minX, node.x)
-          minY = Math.min(minY, node.y)
-          maxX = Math.max(maxX, node.x + size.width)
-          maxY = Math.max(maxY, node.y + size.height)
-        }
+        const bounds = nodeBounds(nodes, sizes, 240)
+        const grouped = docRef.current.groups.length > 0
+        const minX = bounds.minX - (grouped ? GROUP_PAD : 0)
+        const minY = bounds.minY - (grouped ? GROUP_TOP : 0)
+        const width = bounds.width + (grouped ? 2 * GROUP_PAD : 0)
+        const height = bounds.height + (grouped ? GROUP_TOP + GROUP_PAD : 0)
         const padding = 56
-        const width = Math.max(1, maxX - minX)
-        const height = Math.max(1, maxY - minY)
         const k = clamp(Math.min((rect.width - padding * 2) / width, (rect.height - padding * 2) / height), MIN_ZOOM, 1.15)
         setDoc((current) => ({
           ...current,
@@ -5547,8 +6054,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               throw new Error(t('error.importShape'))
             }
             setDoc({
-              nodes: parsed.nodes.map(migrateNode),
-              edges: Array.isArray(parsed.edges) ? parsed.edges : [],
+              ...migrateBoard(parsed),
               view: parsed.view ?? { x: 60, y: 60, k: 1 },
             })
             setSelected(null)
@@ -5590,8 +6096,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         try {
           if (loadedOk.current) await flush()
           const board = await requestJson('/state', { method: 'GET' }, 30_000)
-          const nodes = Array.isArray(board?.nodes) ? board.nodes.map(migrateNode) : []
-          setDoc((current) => ({ ...current, nodes, edges: Array.isArray(board?.edges) ? board.edges : [] }))
+          const { nodes, edges, groups } = migrateBoard(board)
+          setDoc((current) => ({ ...current, nodes, edges, groups }))
           // A selection pointing at a card that is gone must not linger.
           setSelectedIds((current) => {
             const alive = new Set(nodes.map((node) => node.id))
@@ -5839,7 +6345,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           if (typing) return
           // A dialog owns the keyboard while it is open: Delete must not stack a
           // confirmation on top of it, and Escape there closes the dialog only.
-          if (modalOpen) return
+          if (modalOpen || addMenu) return
           if ((event.key === 'Delete' || event.key === 'Backspace') && selectedIds.size > 0) {
             event.preventDefault()
             // One card asks the usual "are you sure"; a marquee of several is
@@ -5862,47 +6368,66 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
-      }, [fitView, modalOpen, removeNodes, selectedIds])
+      }, [fitView, modalOpen, addMenu, removeNodes, selectedIds])
 
-      /* ----- paste ----- */
+      /* ----- native clipboard, including Cmd/Ctrl+C and Cmd/Ctrl+V ----- */
+
+      const [copiedCount, setCopiedCount] = useState(0)
+      useEffect(() => {
+        if (!copiedCount) return
+        const timer = setTimeout(() => setCopiedCount(0), 1800)
+        return () => clearTimeout(timer)
+      }, [copiedCount])
 
       useEffect(() => {
-        const onPaste = (event) => {
-          // A handler that already took the paste owns it.
-          if (event.defaultPrevented) return
-          const files = event.clipboardData?.files
-          if (files === undefined || files.length === 0) return
+        if (modalOpen || addMenu || !loadedOk.current) return
+        const ownsClipboard = (event) => {
           const root = rootRef.current
-          if (root === null) return
-          /**
-           * A paste belongs to the canvas only when it is aimed at the canvas.
-           * Chat composers are contenteditable, so pasting a picture into the
-           * conversation used to drop a second copy onto the board. When focus
-           * sits on the page itself, only the panel that was last clicked takes
-           * it; otherwise both open panels would add a card.
-           */
-          const path = typeof event.composedPath === 'function' ? event.composedPath() : []
-          const target = path[0] instanceof HTMLElement ? path[0] : event.target instanceof HTMLElement ? event.target : null
-          if (target !== null && root.contains(target)) {
-            void uploadFiles(Array.from(files), toWorldFromCentre())
-            return
-          }
-          const edited = target !== null && (target.isContentEditable || target.closest('input, textarea, [contenteditable]') !== null)
-          if (edited) return
+          if (!root || event.defaultPrevented || !event.clipboardData) return false
+          const target = event.composedPath?.()[0] ?? event.target
           const active = document.activeElement
-          if (
-            active instanceof HTMLElement &&
-            (active.isContentEditable || active.closest('input, textarea, [contenteditable]') !== null)
-          ) {
+          if (isEditor(target) || isEditor(active)) return false
+          const idle = target === document || target === document.body || target === document.documentElement
+          if (!idle) return root.contains(target)
+          if (active && active !== document.body && active !== document.documentElement) return root.contains(active)
+          return lastCanvasPanel === instanceRef.current || (event.type === 'paste' && canvasPanelCount === 1)
+        }
+        const onCopy = (event) => {
+          if (!selectedIds.size || !ownsClipboard(event) || window.getSelection()?.isCollapsed === false) return
+          const clip = copySelection(docRef.current, selectedIds)
+          if (!clip) return
+          event.clipboardData.setData(NODE_CLIP, clip.token)
+          event.preventDefault()
+          nodeClipboard = clip
+          setCopiedCount(clip.nodes.length)
+        }
+        const onPaste = (event) => {
+          if (!ownsClipboard(event)) return
+          const data = event.clipboardData
+          if (data.files.length) {
+            event.preventDefault()
+            void uploadFiles(Array.from(data.files), toWorldFromCentre())
             return
           }
-          const idle = target === null || target === document.body || target === document.documentElement
-          if (!(idle && (lastCanvasPanel === instanceRef.current || canvasPanelCount <= 1))) return
-          void uploadFiles(Array.from(files), toWorldFromCentre())
+          if (!nodeClipboard || data.getData(NODE_CLIP) !== nodeClipboard.token) return
+          event.preventDefault()
+          const copies = pasteSelection(nodeClipboard, docRef.current.view, stageBox, sizesRef.current)
+          setDoc(current => ({
+            ...current, nodes: [...current.nodes, ...copies.nodes], edges: [...current.edges, ...copies.edges],
+            groups: [...(current.groups ?? []), ...copies.groups],
+          }))
+          stageRef.current?.focus({ preventScroll: true })
+          setSelectedIds(new Set(copies.nodes.map(node => node.id)))
+          setCopiedCount(0)
+          scheduleSave()
         }
+        window.addEventListener('copy', onCopy)
         window.addEventListener('paste', onPaste)
-        return () => window.removeEventListener('paste', onPaste)
-      }, [toWorldFromCentre, uploadFiles])
+        return () => {
+          window.removeEventListener('copy', onCopy)
+          window.removeEventListener('paste', onPaste)
+        }
+      }, [modalOpen, addMenu, loaded, selectedIds, stageBox, scheduleSave, toWorldFromCentre, uploadFiles])
 
       /* ----- geometry ----- */
 
@@ -5913,7 +6438,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             .filter((edge) => edge.to === nodeId)
             .map((edge) => {
               const node = nodesById.get(edge.from)
-              if (node === undefined || node.kind === 'text' || node.assetId === undefined) return null
+              if (node === undefined || isTextSource(node) || node.assetId === undefined) return null
               const ordinal = docRef.current.nodes.findIndex((entry) => entry.id === node.id) + 1
               return { nodeId: edge.from, assetId: node.assetId, label: `${t('node.image')} ${String(ordinal)}` }
             })
@@ -5949,24 +6474,18 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const minimap = useMemo(() => {
         const nodes = doc.nodes
         if (nodes.length === 0) return null
-        let minX = Infinity
-        let minY = Infinity
-        let maxX = -Infinity
-        let maxY = -Infinity
-        for (const node of nodes) {
-          const size = sizes[node.id] ?? { width: node.baseWidth ?? IMAGE_WIDTH, height: 200 }
-          minX = Math.min(minX, node.x)
-          minY = Math.min(minY, node.y)
-          maxX = Math.max(maxX, node.x + size.width)
-          maxY = Math.max(maxY, node.y + size.height)
-        }
-        const width = Math.max(1, maxX - minX)
-        const height = Math.max(1, maxY - minY)
+        const { minX, minY, width, height } = nodeBounds(nodes, sizes)
         return { minX, minY, width, height, scale: Math.min(156 / width, 100 / height) }
       }, [doc.nodes, sizes])
 
       const view = doc.view
       const zoomLabel = `${String(Math.round(view.k * 100))}%`
+      const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+      const selectedGroup = doc.groups.find(group => group.nodeIds.length === selectedIds.size && group.nodeIds.every(id => selectedIds.has(id)))
+      const hint = copiedCount ? t('panel.copied', { n: copiedCount, mod })
+        : selectedGroup ? t('panel.group', { mod })
+        : selectedIds.size > 1 ? t('panel.multi', { n: selectedIds.size, mod })
+        : selectedIds.size ? t('panel.selection', { n: selectedIds.size, mod }) : t('panel.hint')
 
       /* ----- render ----- */
 
@@ -5990,6 +6509,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         {
           className: 'icv-root',
           ref: rootRef,
+          onKeyDown: event => {
+            if (!modalOpen && !addMenu && !marquee && !link) handleGroupKey(event, selectedIds, arrangeGroup)
+          },
           onPointerDownCapture: () => {
             lastCanvasPanel = instanceRef.current
           },
@@ -6000,7 +6522,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           { className: 'icv-bar' },
           h('span', { className: 'icv-bar-title' }, t('panel.title')),
           h(Button, { icon: 'plus', onClick: () => setAddMenu({ x: 12, y: 12, world: toWorldFromCentre() }) }, t('action.addNode')),
-          h(Button, { icon: 'upload', onClick: () => fileRef.current?.click() }, t('action.upload')),
+          h(Button, { icon: 'upload', onClick: () => pickFiles(null) }, t('action.upload')),
           h(Button, { icon: 'fit', onClick: fitView }, t('action.fit')),
           /**
            * Pull the board and any finished work back from the Host.
@@ -6082,7 +6604,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h('input', {
             ref: fileRef,
             type: 'file',
-            accept: 'image/png,image/jpeg,image/webp,image/gif',
+            accept: UPLOAD_ACCEPT,
             multiple: true,
             style: { display: 'none' },
             onChange: (event) => {
@@ -6090,11 +6612,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               event.target.value = ''
               const origin = uploadOrigin.current
               uploadOrigin.current = null
-              // A line pulled off a card and finished with "Upload" should still
-              // end up connected: remember the source across the file dialog.
-              const from = uploadFrom.current
-              uploadFrom.current = null
-              if (files.length > 0) void uploadFiles(files, origin ?? toWorldFromCentre(), from ?? undefined)
+              if (files.length > 0) void uploadFiles(files, origin ?? toWorldFromCentre())
             },
           }),
         ),
@@ -6157,9 +6675,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           {
             className: 'icv-stage',
             ref: stageRef,
+            tabIndex: -1,
             'data-panning': panning ? 'true' : 'false',
             'data-linking': link === null ? 'false' : 'true',
-            onPointerDown: beginPan,
+            onPointerDownCapture: beginPan,
+            onPointerMove: movePan,
+            onPointerUp: endPan,
+            onPointerCancel: endPan,
+            onLostPointerCapture: endPan,
+            onContextMenuCapture: (event) => {
+              if (!canRightDrag(event)) return
+              event.preventDefault()
+              event.stopPropagation()
+            },
             onDragOver: (event) => event.preventDefault(),
             onDrop: (event) => {
               event.preventDefault()
@@ -6167,15 +6695,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               if (files.length > 0) void uploadFiles(files, toWorld(event.clientX, event.clientY))
             },
             onDoubleClick: (event) => {
-              if (event.target !== event.currentTarget) return
-              // LibTV opens an add-node menu here rather than creating a card, so
-              // the board states what it can hold before anything is added.
-              const rect = event.currentTarget.getBoundingClientRect()
-              setAddMenu({
-                x: event.clientX - rect.left,
-                y: event.clientY - rect.top,
-                world: toWorld(event.clientX, event.clientY),
-              })
+              if (event.target === event.currentTarget || event.target.matches('.icv-group')) openCanvasMenu(event)
             },
           },
           h(
@@ -6184,6 +6704,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               className: 'icv-world',
               style: { transform: `translate(${String(view.x)}px, ${String(view.y)}px) scale(${String(view.k)})` },
             },
+            doc.groups.map((group, index) => h(GroupFrame, {
+              key: group.id,
+              group: group.name ? group : { ...group, name: t('group.name', { n: index + 1 }) },
+              bounds: groupBounds(group, nodesById, sizes),
+              selected: group.nodeIds.every(id => selectedIds.has(id)),
+              onSelect: setSelected, onMove: beginGroupMove, onRename: renameGroup, onUngroup: ungroup, stageRef, t,
+            })),
             h(
               'svg',
               { className: 'icv-edges' },
@@ -6191,13 +6718,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 h(
                   'g',
                   { key: edge.id },
+                  h('title', null, t('text.detach')),
                   h('path', { className: 'icv-edge', d: edgePath(edge.from, edge.to) }),
                   h('path', {
                     className: 'icv-edge-hit',
                     d: edgePath(edge.from, edge.to),
-                    onPointerDown: (event) => {
-                      event.stopPropagation()
-                      removeEdge(edge.from, edge.to)
+                    onPointerDown: (event) => event.stopPropagation(),
+                    onClick: (event) => {
+                      if (event.button === 0) removeEdge(edge.from, edge.to)
                     },
                   }),
                 ),
@@ -6222,6 +6750,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 node,
                 t,
                 ordinal: index + 1,
+                graph,
                 selected: selectedIds.has(node.id),
                 maxReferences: 4,
                 candidates: node.kind === 'image' ? candidatesOf(node.id) : [],
@@ -6232,7 +6761,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onResize: beginResize,
                 onLinkStart: beginLink,
                 onPatch: patchNode,
-                onRenameTitle: renameTitle,
                 onGenerate: generate,
                 onPreview: setPreview,
                 onCrop: setCropTarget,
@@ -6246,17 +6774,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onExpand: setExpandedNode,
                 modelOptions: settings?.models ?? [],
                 onOpenSettings: () => setSettingsOpen(true),
-                onImageMenu: (event, entry) => {
-                  // Keep the menu inside the viewport on a right-click near an edge.
-                  const width = 210
-                  const height = 260
-                  setSelected(entry.id)
-                  setImageMenu({
-                    node: entry,
-                    x: Math.min(event.clientX, window.innerWidth - width),
-                    y: Math.min(event.clientY, window.innerHeight - height),
-                  })
-                },
+                onImageMenu: openImageMenu,
                 onReference: attachReference,
                 onArrows: (event, entry) => {
                   const step = event.shiftKey ? 10 : 1
@@ -6275,6 +6793,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             : h(AddNodeMenu, {
                 x: addMenu.x,
                 y: addMenu.y,
+                source: nodesById.get(addMenu.from),
+                groupId: addMenu.groupId,
+                selectionSize: addMenu.contextMenu ? selectedIds.size : 0,
                 t,
                 onClose: () => setAddMenu(null),
                 onPick: (kind) => {
@@ -6283,13 +6804,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   // of that line, so link it as soon as it exists.
                   const from = addMenu.from
                   setAddMenu(null)
+                  if (kind === 'ungroup') return ungroup(addMenu.groupId)
+                  if (kind === 'group') {
+                    stageRef.current?.focus({ preventScroll: true })
+                    return arrangeGroup()
+                  }
                   let created
-                  if (kind === 'text') created = addTextNode(point)
+                  if (kind === 'text' || kind === 'merge') created = addTextNode(point, kind)
                   else if (kind === 'image') created = addImageNode(point)
-                  else if (kind === 'upload') {
-                    uploadOrigin.current = point
-                    uploadFrom.current = typeof from === 'string' ? from : null
-                    fileRef.current?.click()
+                  else if (kind === 'upload' || kind === 'file') {
+                    pickFiles(point, kind === 'file')
                     return
                   }
                   if (typeof from === 'string' && created !== undefined && created !== null) addEdge(from, created.id)
@@ -6301,9 +6825,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 { className: 'icv-empty' },
                 h('h3', null, t('empty.title')),
                 h('p', null, t('empty.body')),
-                h('p', null, t('empty.shortcut')),
+                h('p', null, t('empty.shortcut', { mod })),
               )
-            : h('div', { className: 'icv-hint' }, t('panel.hint')),
+            : h('div', { className: 'icv-hint', role: 'status' }, hint),
           // The rubber-band box follows the pointer in stage space; it is HTML
           // so it never ends up in an export and costs no canvas repaint.
           marquee === null || marquee.w < 1 || marquee.h < 1
@@ -6320,6 +6844,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   className: 'icv-minimap',
                   onPointerDown: (event) => {
                     event.stopPropagation()
+                    if (event.button !== 0) return
                     const rect = event.currentTarget.getBoundingClientRect()
                     const worldX = minimap.minX + ((event.clientX - rect.left) / rect.width) * minimap.width
                     const worldY = minimap.minY + ((event.clientY - rect.top) / rect.height) * minimap.height
@@ -6448,6 +6973,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               { t, key: `expand-${String(expandedNode)}`, onReset: () => setExpandedNode(null) },
               h(PromptModal, {
               node: nodesById.get(expandedNode),
+              graph,
               t,
               candidates: candidatesOf(expandedNode),
               busy: nodesById.get(expandedNode)?.status === 'busy',
