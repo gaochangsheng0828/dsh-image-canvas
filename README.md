@@ -13,9 +13,9 @@ canvas** guide card that opens the same board in that sidebar.
 
 ## What it does
 
-- **Add nodes.** Double-click empty canvas (or press **Add node** in the toolbar)
-  to open the add menu: **Text**, **Image**, or **Upload**. The menu has a search
-  box, so a long list stays navigable; Escape closes it.
+- **Add nodes.** Double-click empty canvas to open the add menu: **Text**,
+  **Merge text**, **Image**, **Whiteboard**, **Text file** or **Upload**. The
+  menu has a search box, so a long list stays navigable; Escape closes it.
 - **Two kinds of picture node.** An **Image** node is made for generation: it
   carries the prompt field, the snippet buttons, the model / ratio / resolution
   pickers and **Generate**. A **Material** node is what an upload, a dropped file
@@ -28,22 +28,43 @@ canvas** guide card that opens the same board in that sidebar.
   the prompt. Below that sits the prompt field, with **@** to reference material,
   three snippet buttons (`Style`, `Palette`, `Composition`), model / ratio /
   resolution pickers, and **Generate** with a 1–4 count. With Nano Banana 3 a
-  **Thinking strength** picker (Minimal / Medium / High) sits beside them; GPT
-  Image models get **Quality** (low … max), and GPT Image 2.6 also **Complexity**.
-  Hovering 1K / 2K / 4K shows the exact pixel size for the current ratio. Clicking
-  the picture opens the same editor expanded, for long prompts.
+  **Thinking strength** picker (Minimal / Medium / High) and a **Background**
+  picker (Default / Transparent / Opaque) sit beside them; GPT Image models get
+  **Quality** (low … max), and GPT Image 2.6 also **Complexity**.
+  Hovering 1K / 2K / 4K shows the exact pixel size for the current ratio. The
+  small square at the right of the prompt opens the same editor expanded, for
+  long prompts.
 - **Text nodes.** A text node holds prose — a character sheet or a style note.
   Dragging from its dot onto an image node appends that text to the prompt, so a
   note can feed a whole branch of the board.
+- **Whiteboard nodes.** Add a **Whiteboard** from the add menu and draw on it
+  with a pointer. There are two round brushes — **Solid** and **Soft edge** — an
+  **Eraser**, and shape tools (**Square**, **Triangle**, **Circle**, **Arrow**,
+  **Dashed line**). These controls are icon buttons (hover shows their name).
+  A vertical brush-size slider (1–48) and a colour dot float over the canvas;
+  the dot opens the palette. Each stroke keeps the brush, size and colour it
+  was drawn with.
+  **Undo** steps back the last stroke (repeat to walk further back), and
+  **Export PNG** saves the 840×600 drawing as a PNG named after the card.
+  **Maximize canvas** opens the same whiteboard in a large dialog. The card has
+  an output pin and an input pin, so it can be linked out and in like the other
+  cards; its strokes are stored in the board document. With the whiteboard
+  selected (or inside the maximized view), middle- or right-drag pans the
+  whiteboard, the wheel zooms around the pointer, and a trackpad pinch or
+  two-finger scroll zooms or pans too. With the whiteboard selected,
+  **Ctrl+Z** (⌘Z on Mac) also undoes the last stroke.
 - **Image to image.** Every node with content has a dot on its right edge. Drag
-  from a dot onto an image node and that image becomes one of its references. A
+  from a dot and drop anywhere on the target card (not only its input port) to
+  link it. On an image node that image becomes one of its references. A
   node accepts several; each shows as a thumbnail above the prompt, and the small
   **×** removes it.
-- **Upload.** Use the add menu, the toolbar **Upload**, drop image files onto the
-  canvas, or paste with Ctrl+V. Files are stored by their SHA-256 content
+- **Upload.** Use the add menu, drop image files onto the canvas, or paste with
+  Ctrl+V. Files are stored by their SHA-256 content
   address, so the same picture is kept once.
-- **Preview.** Double-click an image node, or press the preview button, to open it
-  full size with download, crop, annotate and "use as reference" actions.
+- **Preview.** Click the zoom icon on the picture (or press the preview button) to
+  open it full size with download, crop, annotate and "use as reference"
+  actions. Right-click inside the enlarged view for a **Download** menu.
+- **Double-click a node** to zoom the canvas to that node and centre it.
 - **Crop.** The crop dialog draws a drag-and-resize rectangle over the image with
   optional ratio presets (1:1, 4:3, 16:9, 9:16 and others). Applying it replaces
   the node's image; the previous version stays in the node's history and the
@@ -89,15 +110,16 @@ canvas** guide card that opens the same board in that sidebar.
   words; click it, type, then press Enter or Tab (Esc puts it back). The picture
   still spans the full width of the card. Renaming writes the card's `title`;
   clearing it falls back to the default name on the next redraw.
-- **Refresh.** **Refresh** sits next to **Fit**. It flushes anything unsaved
+- **Refresh.** **Refresh** sits next to **Show all**. It flushes anything unsaved
   first, then pulls the board from the Host and swaps in the cards and lines —
   **the view stays put**: no jump, no lost selection, no closed dialog reopened.
   It also asks the Host for finished jobs once, which is the handiest fix when a
   long generation finished but the page never reacted. Ids that no longer exist
   drop out of the selection, and the notice bar says "Refreshed".
-- **Save and export.** Every change is saved about half a second after you stop
-  editing. **Save** forces it immediately, **Export** downloads the board as a
-  JSON document, and **Import** puts such a document back on the canvas.
+- **Export and import.** Every change is saved automatically about half a second
+  after you stop editing. **Export** downloads the board as a JSON document with
+  every picture embedded, and **Import** restores those pictures and puts the
+  board back on the canvas.
 - **Select.** Drag on empty canvas to sweep a selection box; every card it
   touches is picked up, and dragging any of them moves the whole group. Ctrl or
   Shift click toggles one card in or out. Delete removes the picked set — a
@@ -118,7 +140,7 @@ canvas** guide card that opens the same board in that sidebar.
   at that spot and connected to the card you pulled from, in one gesture.
 - **Navigate.** Right-drag to pan, or use Shift-drag or the middle button on
   empty space. Right-click a picture without dragging to open its menu. Scroll
-  zooms, **Fit**
+  zooms anywhere on the canvas (centred on the pointer), **Show all**
   frames the whole board, and the minimap jumps to a place on the board. A
   focused node moves with the arrow keys (Shift for ten pixels at a time).
   Panning keeps the selection: moving the view is not a deselect.
@@ -132,10 +154,9 @@ URL, the model and the API key. The key is stored on this machine — in the DSH
 credential store when available, otherwise in a file only your user account can
 read — and is never written into the board document or sent back to the browser.
 
-To swap just the key, use the **API key field in the toolbar**: it always shows
-whether a key is configured and its mask, takes a new key, and saves on Enter or
-**Save** without opening the settings dialog. Only the mask is ever sent to the
-page, so the stored secret never travels back.
+Use the **gear** icon in the toolbar to open Settings; it contains the API key
+field. Only the mask is ever sent to the page, so the stored secret never
+travels back.
 
 The default base URL is `https://sub-proxy-us.65535.space` with the model
 `gpt-image-2.5-flare`; point it at your own service if you use a different one.
@@ -230,6 +251,9 @@ Whether a user receives an update depends only on *how* they installed it:
 
 Tags and Releases are published from this repository; installed plugins notice a
 newer Release through the board's own update check (the green bar at the top).
+The toolbar version chip gets a red dot while a newer Release exists. After a
+user installs the new version, a Text node appears on the board describing what
+changed in that release, signed 作者：gcs.
 
 **What your current install is:** this folder is linked from the profile with
 `link:E:/...`, which is why your own edits appear immediately and no one else

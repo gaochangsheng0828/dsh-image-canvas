@@ -974,6 +974,7 @@ export function apply(ctx) {
     const size = typeof request?.size === 'string' && request.size !== '' ? request.size : undefined
     const resolution = typeof request?.resolution === 'string' && request.resolution !== '' ? request.resolution.toLowerCase() : undefined
     const thinking = typeof request?.thinking === 'string' && request.thinking !== '' ? request.thinking : undefined
+    const background = typeof request?.background === 'string' && request.background !== '' ? request.background : undefined
     const quality = typeof request?.quality === 'string' && request.quality !== '' ? request.quality : undefined
     const complexity = typeof request?.complexity === 'string' && request.complexity !== '' ? request.complexity : undefined
     const count = Number.isInteger(request?.n) && request.n > 0 && request.n <= 4 ? request.n : 1
@@ -982,6 +983,7 @@ export function apply(ctx) {
     if (size !== undefined) fields.size = size
     if (resolution !== undefined) fields.resolution = resolution
     if (thinking !== undefined) fields.thinking_level = thinking
+    if (background !== undefined) fields.background = background
     if (quality !== undefined) fields.quality = quality
     if (complexity !== undefined) fields.complexity = complexity
 
