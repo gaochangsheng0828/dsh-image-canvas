@@ -125,6 +125,11 @@ canvas** guide card that opens the same board in that sidebar.
   Shift click toggles one card in or out. Delete removes the picked set — a
   single card still asks first, a sweep does not. A click on empty space clears
   the selection, and Escape drops it too.
+- **Move a card.** Drag from almost anywhere on a card — the title bar, padding,
+  a displayed picture, or a text area after a short drag — to move it. Only
+  real controls (buttons, selects and inputs, including the zoom and expand
+  buttons) handle their own clicks; a plain click in a text area still places
+  the caret.
 - **Arrange and group.** Select at least two cards and press Ctrl+G (⌘G on Mac)
   to space them evenly inside a frame. Click the group name to edit it, then
   press Enter to save or Escape to cancel. Drag the header to move all members.
@@ -161,7 +166,11 @@ travels back.
 The default base URL is `https://sub-proxy-us.65535.space` with the model
 `gpt-image-2.5-flare`; point it at your own service if you use a different one.
 A new card starts on that model, so the picker shows it rather than whichever
-entry the catalogue happens to list first.
+entry the catalogue happens to list first. A `*.65535.space` address reads the
+console catalogue (with prices); any other OpenAI-compatible address is asked
+for its own `/v1/models` list. The list loads even without an API key, and
+Settings shows where the key came from and where the model list came from. A
+custom model name typed in Settings is kept even when it is not in the list.
 
 ## Generation runs on the Host
 

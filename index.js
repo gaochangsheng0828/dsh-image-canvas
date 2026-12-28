@@ -83,6 +83,8 @@ const FALLBACK_MODELS = [
 ]
 
 const catalogCache = { at: 0, key: '', models: undefined }
+const apiModelsCache = { at: 0, key: '', models: undefined }
+const IMAGE_MODEL_NAME = /image|nano-?banana|seedream|seedvr|dall-?e|imagen|flux|sdxl|stable-?diffusion|(?:^|-)sd-?v?\d/iu
 
 /** Turn micro-USD into the shortest readable dollar amount. */
 function formatPrice(micro) {
@@ -169,21 +171,89 @@ async function fetchCatalogModels(group) {
   }
 }
 
-/** Models the configured provider can serve, with the catalogue as the source. */
-async function modelsForProvider(baseUrl) {
+/** The OpenAI-compatible model list URL for a configured API base URL. */
+function modelsEndpoint(baseUrl) {
+  const root = String(baseUrl).replace(/\/+$/u, '')
+  return /\/v1$/iu.test(root) ? `${root}/models` : `${root}/v1/models`
+}
+
+/**
+ * Read `/v1/models` from the configured API address.
+ *
+ * A generic OpenAI-compatible endpoint returns model ids but no tags, so the
+ * list includes chat and video models too. Keep the names that look like
+ * image-generation models; if the naming is unknown (nothing matches), keep
+ * all of them rather than showing an empty list.
+ */
+async function fetchApiModels(baseUrl, apiKey) {
+  const key = `${String(baseUrl).replace(/\/+$/u, '')}\u0000${typeof apiKey === 'string' ? apiKey : ''}`
+  const now = Date.now()
+  if (apiModelsCache.models !== undefined && apiModelsCache.key === key && now - apiModelsCache.at < CATALOG_TTL_MS) {
+    return apiModelsCache.models
+  }
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), CATALOG_TIMEOUT_MS)
+  try {
+    const headers = { accept: 'application/json', 'user-agent': 'dsh-image-canvas-models' }
+    if (typeof apiKey === 'string' && apiKey !== '') headers.authorization = `Bearer ${apiKey}`
+    const response = await fetch(modelsEndpoint(baseUrl), { signal: controller.signal, headers })
+    if (!response.ok) throw new Error(`模型接口返回 ${response.status}`)
+    const body = JSON.parse(await readCapped(response, CATALOG_MAX_BYTES))
+    const raw = Array.isArray(body?.data)
+      ? body.data
+      : Array.isArray(body?.models) ? body.models : Array.isArray(body) ? body : []
+    const ids = []
+    for (const entry of raw) {
+      const id = typeof entry === 'string'
+        ? entry
+        : typeof entry?.id === 'string' ? entry.id : typeof entry?.name === 'string' ? entry.name : ''
+      if (id !== '' && !ids.includes(id)) ids.push(id)
+    }
+    const likely = ids.filter((id) => IMAGE_MODEL_NAME.test(id))
+    const picked = likely.length > 0 ? likely : ids
+    if (picked.length === 0) throw new Error('模型接口没有返回可用模型。')
+    const models = picked.map((id) => ({ value: id, label: id }))
+    apiModelsCache.at = Date.now()
+    apiModelsCache.key = key
+    apiModelsCache.models = models
+    return models
+  } catch (error) {
+    if (apiModelsCache.models !== undefined && apiModelsCache.key === key) return apiModelsCache.models
+    apiModelsCache.at = Date.now() - CATALOG_TTL_MS + CATALOG_FAILURE_TTL_MS
+    apiModelsCache.key = key
+    throw error
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * Models the configured provider can serve.
+ *
+ * `*.65535.space` has a console catalogue that also carries prices, so it
+ * stays the richer source there. Every other API base is asked directly for
+ * its own `/v1/models` — including api.65536.space — so the picker follows
+ * whatever address the user configured. Returns the source/error too so the
+ * settings dialog can say where a list came from (or why it could not load).
+ */
+async function modelsForProvider(baseUrl, apiKey = '') {
   let host = ''
   try {
     host = new URL(baseUrl).hostname.toLowerCase()
   } catch {
-    return FALLBACK_MODELS
+    return { models: FALLBACK_MODELS, source: 'fallback', error: 'API 地址无效' }
   }
-  // Only this proxy's console is known; other endpoints keep the fallback list
-  // because their catalogue address is unknown and guessing one is worse.
-  if (!host.endsWith('65535.space')) return FALLBACK_MODELS
+  if (host.endsWith('65535.space')) {
+    try {
+      return { models: await fetchCatalogModels(CATALOG_DEFAULT_GROUP), source: 'catalog', error: '' }
+    } catch {
+      // Fall through to the API's own model list, then to the static fallback.
+    }
+  }
   try {
-    return await fetchCatalogModels(CATALOG_DEFAULT_GROUP)
-  } catch {
-    return FALLBACK_MODELS
+    return { models: await fetchApiModels(baseUrl, apiKey), source: 'api', error: '' }
+  } catch (error) {
+    return { models: FALLBACK_MODELS, source: 'fallback', error: describeError(error) }
   }
 }
 
@@ -842,15 +912,20 @@ export const inject = ['webServer']
 
 export function apply(ctx) {
   const dataDir = defaultDataDir()
+  let keySource = 'none'
 
   /** Resolve the stored API key, preferring the credential store. */
   async function readKey() {
+    keySource = 'none'
     const credentials = ctx.get('credentials')
     if (credentials !== undefined) {
       let failure
       try {
         const record = await credentials.readRecord(CREDENTIAL_KEY)
-        if (record?.kind === 'api-key' && typeof record.key === 'string' && record.key !== '') return record.key
+        if (record?.kind === 'api-key' && typeof record.key === 'string' && record.key !== '') {
+          keySource = 'credentials'
+          return record.key
+        }
         // An absent record is a real answer: the file is the only remaining source.
         failure = undefined
       } catch (error) {
@@ -864,7 +939,11 @@ export function apply(ctx) {
       }
     }
     const stored = await readJson(secretPath(dataDir), {})
-    return typeof stored?.apiKey === 'string' ? stored.apiKey : ''
+    if (typeof stored?.apiKey === 'string' && stored.apiKey !== '') {
+      keySource = 'file'
+      return stored.apiKey
+    }
+    return ''
   }
 
   /**
@@ -917,26 +996,23 @@ export function apply(ctx) {
   async function readSettings() {
     const stored = await readJson(settingsPath(dataDir), {})
     const key = await readKey()
+    const keySourceNow = keySource
     const baseUrl = typeof stored.baseUrl === 'string' && stored.baseUrl !== '' ? stored.baseUrl : DEFAULT_BASE_URL
-    // With no key there is nothing to call, and the catalogue is keyed to the
-    // account, so the picker stays empty and the UI explains why.
-    const models = key === '' ? [] : await modelsForProvider(baseUrl)
+    const modelsInfo = await modelsForProvider(baseUrl, key)
+    const models = modelsInfo.models
     const byName = typeof stored.model === 'string' && stored.model !== '' ? stored.model : DEFAULT_MODEL
-    // A stored model that this provider no longer offers would be sent upstream
-    // and fail there; report the default instead so the picker has a valid value.
-    const model =
-      models.length === 0 || models.some((entry) => entry.value === byName)
-        ? byName
-        : (models[0]?.value ?? DEFAULT_MODEL)
+    // A typed custom model name is kept: discovery is a convenience, not a
+    // reason to overwrite what the user configured.
+    const model = byName
     return {
       baseUrl,
       model,
       defaultSize: typeof stored.defaultSize === 'string' ? stored.defaultSize : '',
       hasKey: key !== '',
       keyMask: key === '' ? '' : `${key.slice(0, 4)}…${key.slice(-4)}`,
-      // The model picker must offer only what the configured provider can serve.
-      // With no key there is nothing to call, so the list is empty and the UI
-      // explains what to do instead of showing unusable names.
+      keySource: keySourceNow,
+      modelsSource: modelsInfo.source,
+      modelsError: modelsInfo.error,
       models,
     }
   }

@@ -224,7 +224,7 @@ window.__ModuleLoader__.load({
         'upscale.short': '高清',
         'settings.title': '生图接口设置',
         'settings.baseUrlHint': 'OpenAI 兼容接口的根地址，例如 https://sub-proxy-us.65535.space',
-        'settings.modelHint': '留空则使用默认模型',
+        'settings.modelHint': '可填列表里的模型名，也可直接输入自定义模型名；留空则使用默认模型',
         'settings.keyHint': '密钥只保存在本机，不会写进画布文件。',
         'settings.keyStripLabel': '生图密钥',
         'settings.saveKey': '保存',
@@ -237,6 +237,15 @@ window.__ModuleLoader__.load({
         'settings.saved': '设置已保存',
         'settings.save': '保存设置',
         'settings.clearKey': '清除密钥',
+        'settings.modelsFromCatalog': '模型列表：来自 65535 目录（含价格）',
+        'settings.modelsFromApi': '模型列表：已从当前 API 地址自动读取',
+        'settings.modelsFallback': '模型列表：未能自动读取，显示内置备用列表',
+        'settings.modelsNone': '模型列表：无',
+        'settings.modelsError': '模型列表读取失败',
+        'settings.keyFromCredentials': 'API Key：已从凭据库读取',
+        'settings.keyFromFile': 'API Key：已从本机文件读取',
+        'settings.keyNotRead': 'API Key：未读取到',
+        'option.custom': '自定义',
         'action.refreshFailed': '刷新失败',
         'notice.refreshed': '已刷新',
         'notice.exported': '已导出（内嵌 {n} 张图片）',
@@ -451,7 +460,7 @@ window.__ModuleLoader__.load({
         'upscale.short': 'HD',
         'settings.title': 'Image provider',
         'settings.baseUrlHint': 'Root URL of an OpenAI-compatible endpoint, e.g. https://sub-proxy-us.65535.space',
-        'settings.modelHint': 'Leave empty to use the default model',
+        'settings.modelHint': 'Use a name from the list, or type a custom model name; leave empty for the default model',
         'settings.keyHint': 'The key stays on this machine and is never written into the board file.',
         'settings.keyStripLabel': 'Image API key',
         'settings.saveKey': 'Save',
@@ -464,6 +473,15 @@ window.__ModuleLoader__.load({
         'settings.saved': 'Settings saved',
         'settings.save': 'Save settings',
         'settings.clearKey': 'Clear key',
+        'settings.modelsFromCatalog': 'Model list: from the 65535 catalogue (with prices)',
+        'settings.modelsFromApi': 'Model list: read automatically from the configured API address',
+        'settings.modelsFallback': 'Model list: could not load automatically; showing the built-in fallback list',
+        'settings.modelsNone': 'Model list: none',
+        'settings.modelsError': 'Could not read the model list',
+        'settings.keyFromCredentials': 'API key: read from the credential store',
+        'settings.keyFromFile': 'API key: read from the local file',
+        'settings.keyNotRead': 'API key: not read',
+        'option.custom': 'custom',
         'error.upload': 'Upload failed',
         'error.generate': 'Generation failed',
         'error.load': 'Could not load the board',
@@ -688,6 +706,41 @@ window.__ModuleLoader__.load({
     const UPLOAD_MAX_BYTES = 24 * 1024 * 1024
     const HEAD_HEIGHT = 30
     const DOT_TOP = 32
+
+    /**
+     * Full release notes for recent versions, kept in the plugin itself.
+     * The GitHub update check can fall back to the Atom feed, which has no
+     * release body at all — this is the text the post-update note uses.
+     * When cutting a new release, add that version's update content here.
+     */
+    const RELEASE_NOTES = {
+      '1.11.0': `从 v1.10.1 → v1.11.0 的更新：
+
+新增
+- 白板节点：实心、虚边、橡皮擦，方块、三角、圆形、箭头、虚线，撤销（按钮及选中后 Ctrl+Z）、导出 PNG、放大画布。
+- 白板视图操作：中键或右键拖拽平移、滚轮缩放、触控板双指捏合与双指平移。
+- Nano Banana 3 的「背景」选项：默认、透明、不透明。
+- 版本号有新版本时显示红点；更新后自动在画布添加文本节点，写有本次更新内容和「作者：gcs」。
+
+调整
+- 双击节点 → 放大该节点并居中。
+- 只有提示词右侧的小方框会放大提示词；只有图片上的放大图标会打开大图，点击图片本身不再放大；放大图右键可下载。
+- 滚轮在画布任何位置都能以指针为中心缩放。
+- 导出 JSON 现在内嵌图片，导入后能恢复图片。
+- 顶栏精简：去掉「添加节点」「上传」「保存」；「适应视图」改名「显示全部」；去掉 API Key 长条，只保留「简单画布」后面的齿轮图标。
+- 白板工具改为纯图标按钮；笔刷大小和颜色移到画布左上角（竖排大小滑杆 + 颜色圆点）。
+- 「导出 PNG」改成上箭头图标加「PNG」字样。`,
+      '1.11.1': `从 v1.11.0 → v1.11.1 的更新：
+
+修复
+- 更新后的自动文本节点改为读取插件内置的完整更新说明，不再因 GitHub 限流走 Atom 而内容为空。
+- 模型列表不再只认 65535.space：任何配置的 OpenAI 兼容 API 地址都会自动从它的 /v1/models 读取并筛选图像模型；没读到 API Key 时模型列表也能加载。
+- 设置窗口显示模型列表来源、读取失败原因和 API Key 来源（凭据库/本机文件/未读取到）。
+- 设置里填写的自定义模型名不再被列表覆盖，模型下拉会显示「自定义」，新卡默认使用设置里的模型。
+
+调整
+- 节点除按钮、输入框、下拉框等控件外，几乎任何位置都能按住拖拽移动：图片显示区、文本输入区（拖动超过 4 像素）、标题周围和留白都行；单击文本区仍可编辑。`,
+    }
 
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
     const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -3390,6 +3443,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onChange: (event) => setModel(event.target.value),
               }),
               h('span', { className: 'icv-mono' }, t('settings.modelHint')),
+              h('span', { className: 'icv-mono' }, t(
+                settings.modelsSource === 'catalog' ? 'settings.modelsFromCatalog'
+                  : settings.modelsSource === 'api' ? 'settings.modelsFromApi'
+                    : settings.modelsSource === 'fallback' ? 'settings.modelsFallback'
+                      : 'settings.modelsNone',
+              )),
+              settings.modelsError ? h('span', { className: 'icv-mono' }, `${t('settings.modelsError')}：${settings.modelsError}`) : null,
             ),
             h(
               'div',
@@ -3405,6 +3465,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onChange: (event) => setApiKey(event.target.value),
               }),
               h('span', { className: 'icv-mono' }, t('settings.keyHint')),
+              h('span', { className: 'icv-mono' }, t(
+                settings.hasKey
+                  ? (settings.keySource === 'file' ? 'settings.keyFromFile' : 'settings.keyFromCredentials')
+                  : 'settings.keyNotRead',
+              )),
             ),
             h(
               'div',
@@ -4150,7 +4215,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           linked === null ? h('div', { className: 'icv-node-error' }, t('text.invalid')) : h('textarea', {
             className: 'icv-text', readOnly: true, value: linked, rows: 3,
             placeholder: t('text.blank'), 'aria-label': t('text.linked', { n: inputCount }),
-            onPointerDown: (event) => event.stopPropagation(),
             onKeyDown: (event) => event.stopPropagation(),
           }),
         ) : null,
@@ -4166,7 +4230,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             autoFocus: expanded,
             style: expanded ? { minHeight: '200px', maxHeight: '52vh', fontSize: '14px', padding: '14px' } : undefined,
             onChange: onAreaChange,
-            onPointerDown: (event) => event.stopPropagation(),
             onKeyDown: (event) => {
               if (event.key === 'Escape' && picking) {
                 event.stopPropagation()
@@ -4240,6 +4303,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               typeof node.model === 'string' && node.model !== ''
                 ? node.model
                 : (options.find((entry) => entry.value === DEFAULT_MODEL)?.value ?? options[0]?.value ?? '')
+            const choices = current !== '' && !options.some((entry) => entry.value === current)
+              ? [...options, { value: current, label: `${current} · ${t('option.custom')}` }]
+              : options
             return h(
               'select',
               {
@@ -4248,10 +4314,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 className: 'icv-select icv-select-model',
                 value: current,
                 'aria-label': t('label.model'),
-                title: options.find((entry) => entry.value === current)?.label ?? current,
+                title: choices.find((entry) => entry.value === current)?.label ?? current,
                 onChange: (event) => onPatch(node.id, { model: event.target.value }),
               },
-              ...options.map((entry) => h('option', { key: entry.value, value: entry.value }, entry.label)),
+              ...choices.map((entry) => h('option', { key: entry.value, value: entry.value }, entry.label)),
             )
           })(),
           h(
@@ -4895,19 +4961,50 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (name && name !== titleText.trim()) props.onPatch(node.id, { title: name, headTitle: name })
       }
 
+      /**
+       * A textarea still edits on click, but a real drag (past 4px) moves the
+       * card instead of selecting text. Everything else that is not a button,
+       * input or select is a drag surface directly (photos included).
+       */
+      const startTextareaDrag = (event) => {
+        const startX = event.clientX
+        const startY = event.clientY
+        const pointerId = event.pointerId
+        let active = true
+        const stop = () => {
+          active = false
+          window.removeEventListener('pointermove', onMove)
+          window.removeEventListener('pointerup', onUp)
+          window.removeEventListener('pointercancel', onUp)
+        }
+        const onMove = (moveEvent) => {
+          if (!active || moveEvent.pointerId !== pointerId) return
+          if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return
+          stop()
+          if (typeof window.getSelection === 'function') window.getSelection()?.removeAllRanges?.()
+          moveEvent.preventDefault()
+          props.onMoveStart(moveEvent, node)
+        }
+        const onUp = (upEvent) => {
+          if (upEvent.pointerId === pointerId) stop()
+        }
+        window.addEventListener('pointermove', onMove)
+        window.addEventListener('pointerup', onUp)
+        window.addEventListener('pointercancel', onUp)
+      }
+
       const onCardDown = (event) => {
         if (event.button !== 0) return
-        if (event.target.closest('button,input,textarea,select,a')) {
+        if (event.target.closest('button,input,select,a')) {
           props.onSelect(node.id, event)
           return
         }
+        if (event.target.closest('textarea')) {
+          props.onSelect(node.id, event)
+          startTextareaDrag(event)
+          return
+        }
         props.onMoveStart(event, node)
-      }
-
-      const onThumbDown = (event) => {
-        if (togglesSelection(event)) return
-        event.stopPropagation()
-        props.onSelect(node.id, event)
       }
       /** The only control on a picture that opens the enlarged view. */
       const zoomButton = hasImage
@@ -4993,10 +5090,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               spellCheck: false,
               onChange: merging ? undefined : (event) => props.onPatch(node.id, { text: event.target.value }),
               onKeyDown: (event) => event.stopPropagation(),
-              onPointerDown: (event) => {
-                props.onSelect(node.id, event)
-                event.stopPropagation()
-              },
             }),
           ),
           h('div', {
@@ -5074,7 +5167,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   event.stopPropagation()
                   props.onImageMenu(event, node)
                 },
-                onPointerDown: onThumbDown,
               },
               hasImage
                 ? h('img', {
@@ -5180,7 +5272,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 event.stopPropagation()
                 props.onImageMenu(event, node)
               },
-              onPointerDown: onThumbDown,
             },
             busy
               ? h(
@@ -5715,8 +5806,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           }
           return
         }
+        const localNotes = RELEASE_NOTES[String(update.current).replace(/^v/u, '')]
         const notes = typeof update.notes === 'string' ? update.notes.trim() : ''
-        const text = [`v${update.current} 更新内容`, ...(notes === '' ? [] : [notes]), '作者：gcs'].join('\n\n')
+        const text = localNotes !== undefined
+          ? `${localNotes.trim()}\n\n作者：gcs`
+          : [`v${update.current} 更新内容`, ...(notes === '' ? [] : [notes]), '作者：gcs'].join('\n\n')
         const stage = stageRef.current
         const rect = stage === null ? null : stage.getBoundingClientRect()
         const view = docRef.current.view
@@ -6582,16 +6676,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           y: Math.round(point.y),
           baseWidth: IMAGE_WIDTH,
           prompt: '',
-          // A new card starts on the default model, not on an empty value the
-          // picker would have to guess at (see DEFAULT_MODEL).
-          model: DEFAULT_MODEL,
+          // A new card starts on the configured default model (which may be a
+          // custom model name), not on an empty value the picker would guess at.
+          model: typeof settings?.model === 'string' && settings.model !== '' ? settings.model : DEFAULT_MODEL,
           size: DEFAULT_RATIO,
           resolution: DEFAULT_RESOLUTION,
           count: 1,
           status: 'ready',
           history: [],
         }),
-        [],
+        [settings],
       )
 
       const addImageNode = useCallback(
