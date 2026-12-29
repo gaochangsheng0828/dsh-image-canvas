@@ -1,10 +1,10 @@
 {
   "meta": {
-    "title": "Simple canvas",
+    "title": "GEasy简单画布",
     "description": "Open the canvas from the sidebar and double-click empty space to add nodes. Drag from Text or Text file to Image to supply a prompt. Merge text joins inputs on new lines in connection order. Import UTF-8 TXT, Markdown, CSV or JSON files up to 1 MiB. The board saves and exports editable copies of their contents. Connect pictures as references. Generate sends prompts and references to the image service configured in Settings.",
     "detail": "docs/DETAIL.md"
   },
   "panel": {
-    "title": "Simple canvas"
+    "title": "GEasy简单画布"
   }
 }

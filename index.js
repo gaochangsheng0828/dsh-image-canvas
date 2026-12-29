@@ -46,6 +46,11 @@ const ASSET_GRACE_MS = 24 * 60 * 60 * 1000
 
 const DEFAULT_BASE_URL = 'https://sub-proxy-us.65535.space'
 const DEFAULT_MODEL = 'gpt-image-2.5-flare'
+const DEFAULT_VIDEO_MODEL = 'seedance-2.0-fast-native'
+const VIDEO_TASK_BASE = 'https://task-api-1-cn.65535.space'
+const VIDEO_TIMEOUT_MS = 15 * 60 * 1000
+const VIDEO_POLL_MS = 2000
+const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']
 
 /**
  * Where the model catalogue comes from.
@@ -83,7 +88,9 @@ const FALLBACK_MODELS = [
 ]
 
 const catalogCache = { at: 0, key: '', models: undefined }
+const catalogEntriesCache = { at: 0, key: '', entries: undefined }
 const apiModelsCache = { at: 0, key: '', models: undefined }
+const videoModelsCache = { at: 0, models: undefined, error: '' }
 const IMAGE_MODEL_NAME = /image|nano-?banana|seedream|seedvr|dall-?e|imagen|flux|sdxl|stable-?diffusion|(?:^|-)sd-?v?\d/iu
 
 /** Turn micro-USD into the shortest readable dollar amount. */
@@ -132,6 +139,46 @@ function toModelOption(entry) {
   return { value: id, label: price === '' ? id : `${id} · ${price}/次`, price }
 }
 
+/** One entry of 65535's video pricing as the video-node model picker needs it. */
+function videoModelOption(entry) {
+  if (entry === null || typeof entry !== 'object') return undefined
+  const id = typeof entry.id === 'string' ? entry.id : ''
+  if (id === '') return undefined
+  const tags = Array.isArray(entry.tags) ? entry.tags : []
+  const endpoints = Array.isArray(entry.endpoints) ? entry.endpoints : []
+  if (!tags.includes('video') && !endpoints.includes('video')) return undefined
+  if (entry.online === false) return undefined
+  const prices = entry.size_prices !== null && typeof entry.size_prices === 'object' ? entry.size_prices : {}
+  const levels = []
+  for (const key of Object.keys(prices)) {
+    const match = /(?:^|:)(\d{3,4}p|4k)(?::video)?$/iu.exec(key)
+    if (match === null) continue
+    const level = match[1].toLowerCase() === '4k' ? '4K' : match[1].toLowerCase()
+    if (!levels.includes(level)) levels.push(level)
+  }
+  levels.sort((a, b) => {
+    const rank = (value) => (value === '4K' ? 2160 : Number.parseInt(value, 10))
+    return rank(a) - rank(b)
+  })
+  const description = typeof entry.description === 'string' ? entry.description : ''
+  const range = /(\d+)\s*[-–—~至]\s*(\d+)\s*秒/u.exec(description)
+  let durationMin = range === null ? 1 : Number(range[1])
+  let durationMax = range === null ? 15 : Number(range[2])
+  if (id.includes('grok')) { durationMin = 1; durationMax = 15 }
+  const price = priceOfEntry(entry)
+  return {
+    value: id,
+    label: price === '' ? id : `${id} · ${price}`,
+    price,
+    resolutions: levels.length > 0 ? levels : ['480p', '720p'],
+    ratios: VIDEO_RATIOS.slice(),
+    durationMin,
+    durationMax,
+    defaultDuration: Math.min(durationMax, Math.max(durationMin, 5)),
+    description,
+  }
+}
+
 /** Read the whole catalogue once, from cache while it is still fresh. */
 async function fetchCatalogModels(group) {
   const key = group
@@ -153,6 +200,9 @@ async function fetchCatalogModels(group) {
     if (!response.ok) throw new Error(`目录返回 ${response.status}`)
     const body = JSON.parse(await readCapped(response, CATALOG_MAX_BYTES))
     const entries = Array.isArray(body?.data) ? body.data : []
+    catalogEntriesCache.at = Date.now()
+    catalogEntriesCache.key = key
+    catalogEntriesCache.entries = entries
     const models = entries.map(toModelOption).filter((entry) => entry !== undefined)
     if (models.length === 0) throw new Error('目录里没有可用的生图模型。')
     catalogCache.at = Date.now()
@@ -257,6 +307,39 @@ async function modelsForProvider(baseUrl, apiKey = '') {
   }
 }
 
+/** Video models come from the same 65535 task-group catalogue as image models. */
+async function videoModelsForProvider() {
+  const now = Date.now()
+  if (videoModelsCache.at !== 0) {
+    const ttl = videoModelsCache.models !== undefined ? CATALOG_TTL_MS : CATALOG_FAILURE_TTL_MS
+    if (now - videoModelsCache.at < ttl) {
+      return { models: videoModelsCache.models ?? [], error: videoModelsCache.error }
+    }
+  }
+  try {
+    if (
+      catalogEntriesCache.entries === undefined ||
+      catalogEntriesCache.key !== CATALOG_DEFAULT_GROUP ||
+      Date.now() - catalogEntriesCache.at >= CATALOG_TTL_MS
+    ) {
+      await fetchCatalogModels(CATALOG_DEFAULT_GROUP)
+    }
+    const entries = Array.isArray(catalogEntriesCache.entries) ? catalogEntriesCache.entries : []
+    const models = entries.map(videoModelOption).filter((entry) => entry !== undefined)
+    if (models.length === 0) throw new Error('目录里没有可用的视频模型。')
+    videoModelsCache.at = Date.now()
+    videoModelsCache.models = models
+    videoModelsCache.error = ''
+    return { models, error: '' }
+  } catch (error) {
+    const message = describeError(error)
+    videoModelsCache.at = Date.now()
+    videoModelsCache.models = undefined
+    videoModelsCache.error = message
+    return { models: [], error: message }
+  }
+}
+
 /**
  * The credential record this plugin owns.
  *
@@ -336,6 +419,10 @@ function describeError(error) {
   return String(error)
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 /** Answer one request with JSON. */
 function sendJson(response, status, value) {
   const body = `${JSON.stringify(value)}
@@ -350,12 +437,13 @@ function sendJson(response, status, value) {
 }
 
 /** Answer one request with a binary body; a HEAD answer keeps the real length. */
-function sendBytes(response, status, bytes, type, cacheControl, headOnly) {
+function sendBytes(response, status, bytes, type, cacheControl, headOnly, extraHeaders = {}) {
   response.writeHead(status, {
     'content-type': type,
     'content-length': bytes.length,
     'cache-control': cacheControl ?? 'no-store',
     'x-content-type-options': 'nosniff',
+    ...extraHeaders,
   })
   response.end(headOnly === true ? undefined : bytes)
 }
@@ -701,6 +789,17 @@ function sniffImageType(bytes) {
   return undefined
 }
 
+/** Sniff a video's media type from its leading bytes. */
+function sniffVideoType(bytes) {
+  if (bytes.length >= 12 && bytes.toString('latin1', 4, 8) === 'ftyp') {
+    return { mime: 'video/mp4', ext: 'mp4' }
+  }
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return { mime: 'video/webm', ext: 'webm' }
+  }
+  return undefined
+}
+
 /**
  * Read pixel dimensions from PNG, JPEG, WebP and GIF headers.
  *
@@ -793,9 +892,37 @@ async function storeAsset(dataDir, bytes) {
   return asset
 }
 
+/** Store one video under its content address and return its descriptor. */
+async function storeVideoAsset(dataDir, bytes, meta = {}) {
+  const type = sniffVideoType(bytes)
+  if (type === undefined) {
+    const error = new Error('上游返回的文件不是可识别的视频。')
+    error.status = 415
+    throw error
+  }
+  const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 32)
+  const asset = {
+    id: `${digest}.${type.ext}`,
+    mime: type.mime,
+    media: 'video',
+    width: Number.isFinite(meta.width) ? meta.width : 0,
+    height: Number.isFinite(meta.height) ? meta.height : 0,
+    duration: Number.isFinite(meta.duration) ? meta.duration : 0,
+    size: bytes.length,
+  }
+  await ensureDir(assetDir(dataDir))
+  const target = join(assetDir(dataDir), asset.id)
+  try {
+    await stat(target)
+  } catch {
+    await writeFile(target, bytes)
+  }
+  return asset
+}
+
 /** Resolve one asset id to its bytes; the id must be a bare stored file name. */
 async function readAsset(dataDir, id) {
-  if (!/^[0-9a-f]{32}\.(png|jpg|webp|gif)$/u.test(id)) return undefined
+  if (!/^[0-9a-f]{32}\.(png|jpg|webp|gif|mp4|webm)$/u.test(id)) return undefined
   try {
     return await readFile(join(assetDir(dataDir), id))
   } catch {
@@ -1000,6 +1127,7 @@ export function apply(ctx) {
     const baseUrl = typeof stored.baseUrl === 'string' && stored.baseUrl !== '' ? stored.baseUrl : DEFAULT_BASE_URL
     const modelsInfo = await modelsForProvider(baseUrl, key)
     const models = modelsInfo.models
+    const videoModelsInfo = await videoModelsForProvider()
     const byName = typeof stored.model === 'string' && stored.model !== '' ? stored.model : DEFAULT_MODEL
     // A typed custom model name is kept: discovery is a convenience, not a
     // reason to overwrite what the user configured.
@@ -1014,6 +1142,7 @@ export function apply(ctx) {
       modelsSource: modelsInfo.source,
       modelsError: modelsInfo.error,
       models,
+      videoModels: videoModelsInfo.models,
     }
   }
 
@@ -1155,6 +1284,121 @@ export function apply(ctx) {
   }
 
   /**
+   * Text-to-video and image-to-video through 65535's native async task API
+   * (/v1/tasks on task-api-1-cn.65535.space, see its /api/docs). The process is
+   * submit → poll every 2s → download the finished mp4 → store it as a video
+   * asset. An image reference is sent as a data URI: one image is the first
+   * frame, several are reference images.
+   */
+  async function generateVideo(request) {
+    const key = await readKey()
+    if (key === '') {
+      const error = new Error('尚未配置 API Key，请先在设置里填写。')
+      error.status = 400
+      throw error
+    }
+    const prompt = typeof request?.prompt === 'string' ? request.prompt.trim() : ''
+    if (prompt === '') {
+      const error = new Error('提示词不能为空。')
+      error.status = 400
+      throw error
+    }
+    const refs = []
+    for (const refId of Array.isArray(request?.references) ? request.references : []) {
+      if (typeof refId !== 'string') continue
+      const bytes = await readAsset(dataDir, refId)
+      const type = bytes === undefined ? undefined : sniffImageType(bytes)
+      if (bytes === undefined || type === undefined) continue
+      refs.push(`data:${type.mime};base64,${bytes.toString('base64')}`)
+    }
+    const model = typeof request?.model === 'string' && request.model !== '' ? request.model : DEFAULT_VIDEO_MODEL
+    const input = { prompt }
+    const seconds = Number(request?.seconds)
+    input.seconds = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 5
+    if (typeof request?.resolution === 'string' && request.resolution !== '') input.resolution = request.resolution.toLowerCase()
+    if (typeof request?.aspect_ratio === 'string' && request.aspect_ratio !== '' && request.aspect_ratio !== 'auto') {
+      input.aspect_ratio = request.aspect_ratio
+    }
+    if (refs.length === 1) {
+      input.input_mode = 'first_frame'
+      input.input_reference = { image_url: refs[0] }
+      input.image_url = refs[0]
+    } else if (refs.length > 1) {
+      input.input_mode = 'reference'
+      input.reference_image_urls = refs
+    }
+    const payload = { kind: 'video', model, operation: 'generate', input }
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), VIDEO_TIMEOUT_MS)
+    const auth = { authorization: `Bearer ${key}` }
+    try {
+      const submit = await fetch(`${VIDEO_TASK_BASE}/v1/tasks`, {
+        method: 'POST',
+        headers: {
+          ...auth,
+          'content-type': 'application/json',
+          'idempotency-key': `geasy-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      })
+      const submitText = await submit.text()
+      if (!submit.ok) throw new Error(`视频任务提交失败（HTTP ${String(submit.status)}）：${submitText.slice(0, 400)}`)
+      let doc
+      try { doc = JSON.parse(submitText) } catch { throw new Error('视频任务提交返回的不是 JSON。') }
+      const taskId = typeof doc?.id === 'string' ? doc.id : ''
+      if (taskId === '') throw new Error('视频任务没有返回任务 id。')
+      const deadline = Date.now() + VIDEO_TIMEOUT_MS
+      let status = String(doc.status ?? 'pending')
+      while (status !== 'done' && status !== 'completed' && status !== 'failed') {
+        if (Date.now() > deadline) throw new Error(`视频任务 ${Math.round(VIDEO_TIMEOUT_MS / 1000)} 秒内没有完成，已放弃等待。`)
+        await sleep(VIDEO_POLL_MS)
+        const poll = await fetch(`${VIDEO_TASK_BASE}/v1/tasks/${encodeURIComponent(taskId)}`, {
+          headers: auth,
+          signal: controller.signal,
+        })
+        const pollText = await poll.text()
+        if (!poll.ok) throw new Error(`视频任务查询失败（HTTP ${String(poll.status)}）：${pollText.slice(0, 300)}`)
+        try { doc = JSON.parse(pollText) } catch { throw new Error('视频任务查询返回的不是 JSON。') }
+        status = String(doc.status ?? 'pending')
+        if (status !== 'pending' && status !== 'running' && status !== 'done' && status !== 'completed' && status !== 'failed') {
+          throw new Error(`视频任务返回了未知状态：${status}`)
+        }
+      }
+      if (status === 'failed') {
+        throw new Error(`视频任务失败：${String(doc.error_code ?? '')} ${String(doc.error_message ?? '')}`.trim())
+      }
+      const videoUrl = typeof doc.video_url === 'string' && doc.video_url !== ''
+        ? doc.video_url
+        : Array.isArray(doc.result_urls) && typeof doc.result_urls[0] === 'string' && doc.result_urls[0] !== ''
+          ? doc.result_urls[0]
+          : typeof doc.download_url === 'string' ? doc.download_url : ''
+      if (videoUrl === '') throw new Error('视频任务成功但没有返回视频地址。')
+      const absolute = new URL(videoUrl, VIDEO_TASK_BASE).href
+      const downloadHeaders = new URL(absolute).hostname.endsWith('65535.space') ? auth : {}
+      const download = await fetch(absolute, { headers: downloadHeaders, signal: controller.signal })
+      if (!download.ok) throw new Error(`视频下载失败：HTTP ${String(download.status)}`)
+      const bytes = Buffer.from(await download.arrayBuffer())
+      const dims = /^(\d+)x(\d+)$/iu.exec(typeof doc.size === 'string' ? doc.size : '')
+      const descriptor = await storeVideoAsset(dataDir, bytes, {
+        width: dims ? Number(dims[1]) : 0,
+        height: dims ? Number(dims[2]) : 0,
+        duration: Number.isFinite(Number(doc.seconds)) ? Number(doc.seconds) : 0,
+      })
+      return { images: [descriptor], model, size: typeof doc.size === 'string' ? doc.size : null, mode: refs.length === 0 ? 'text' : 'image' }
+    } catch (error) {
+      if (error?.name === 'AbortError') {
+        const timeout = new Error('视频任务超时，已放弃等待。')
+        timeout.status = 504
+        throw timeout
+      }
+      throw error
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /**
    * Running generation jobs, keyed by job id.
    *
    * In memory while the Host lives, mirrored to `jobs.json` so a page that
@@ -1233,7 +1477,7 @@ export function apply(ctx) {
     const job = {
       id,
       nodeId,
-      kind: request?.kind === 'upscale' ? 'upscale' : 'generate',
+      kind: request?.kind === 'upscale' ? 'upscale' : request?.kind === 'video' ? 'video' : 'generate',
       status: 'running',
       startedAt: Date.now(),
       finishedAt: null,
@@ -1246,7 +1490,7 @@ export function apply(ctx) {
     // Deliberately not awaited: this promise outlives the request that made it.
     void (async () => {
       try {
-        const result = await generate(request)
+        const result = request?.kind === 'video' ? await generateVideo(request) : await generate(request)
         const current = jobs.get(id)
         if (current === undefined) return
         current.status = 'done'
@@ -1410,7 +1654,7 @@ export function apply(ctx) {
               let removed = 0
               for (const id of ids) {
                 if (typeof id !== 'string') continue
-                if (!/^[0-9a-f]{32}\.(png|jpg|webp|gif)$/u.test(id)) continue
+                if (!/^[0-9a-f]{32}\.(png|jpg|webp|gif|mp4|webm)$/u.test(id)) continue
                 try {
                   await unlink(join(assetDir(dataDir), id))
                   removed += 1
@@ -1439,12 +1683,49 @@ export function apply(ctx) {
                 sendJson(response, 404, { error: '素材不存在。' })
                 return
               }
-              const type = sniffImageType(bytes)
+              const type = sniffImageType(bytes) ?? sniffVideoType(bytes)
+              const mime = type?.mime ?? 'application/octet-stream'
+              if (mime.startsWith('video/')) {
+                let status = 200
+                let body = bytes
+                const headers = { 'accept-ranges': 'bytes' }
+                const range = request.headers.range
+                if (typeof range === 'string') {
+                  const match = /^bytes=(\d*)-(\d*)$/u.exec(range.trim())
+                  if (match !== null) {
+                    let start
+                    let end
+                    if (match[1] === '') {
+                      const suffix = Number(match[2])
+                      start = Number.isFinite(suffix) && suffix > 0 ? Math.max(0, bytes.length - suffix) : bytes.length
+                      end = bytes.length - 1
+                    } else {
+                      start = Number(match[1])
+                      end = match[2] === '' ? bytes.length - 1 : Math.min(Number(match[2]), bytes.length - 1)
+                    }
+                    if (Number.isInteger(start) && Number.isInteger(end) && start >= 0 && start < bytes.length && end >= start) {
+                      status = 206
+                      body = bytes.subarray(start, end + 1)
+                      headers['content-range'] = `bytes ${String(start)}-${String(end)}/${String(bytes.length)}`
+                    }
+                  }
+                }
+                sendBytes(
+                  response,
+                  status,
+                  body,
+                  mime,
+                  'public, max-age=31536000, immutable',
+                  method === 'HEAD',
+                  headers,
+                )
+                return
+              }
               sendBytes(
                 response,
                 200,
                 bytes,
-                type?.mime ?? 'application/octet-stream',
+                mime,
                 'public, max-age=31536000, immutable',
                 method === 'HEAD',
               )

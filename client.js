@@ -29,9 +29,9 @@ window.__ModuleLoader__.load({
 
     const DICT = {
       zh: {
-        'panel.title': '简单画布',
-        'panel.guideDescription': '在右侧栏中打开简单画布',
-        'panel.hint': '左键框选 · 右键拖动画布 · 滚轮缩放 · 右键或双击空白处添加节点',
+        'panel.title': 'GEasy简单画布',
+        'panel.guideDescription': '在右侧栏中打开GEasy简单画布',
+        'panel.hint': '左键框选 · 右键拖动画布 · 滚轮缩放 · Mac 双指左右滑=拖动画布 · 右键或双击空白处添加节点',
         'panel.selection': '已选 {n} 个节点 · {mod}+C 复制 · {mod}+V 粘贴',
         'panel.multi': '已选 {n} 个节点 · 右键空白处或按 {mod}+G 打组 · {mod}+C 复制 · {mod}+V 粘贴',
         'panel.group': '点击组名重命名 · 拖动组头移动 · {mod}+G 重新整理 · 右键组框解除分组',
@@ -112,6 +112,7 @@ window.__ModuleLoader__.load({
         'file.invalid': '请选择 UTF-8 纯文本文件（TXT、Markdown、CSV 或 JSON）',
         'file.large': '文本文件不能超过 1 MiB',
         'menu.image': '图片',
+        'menu.video': '视频',
         'menu.whiteboard': '白板',
         'menu.resources': '添加资源',
         'menu.upload': '上传',
@@ -119,6 +120,8 @@ window.__ModuleLoader__.load({
         'node.text': '文本',
         'node.textPlaceholder': '写点什么，例如某个角色的设定或画面风格',
         'node.image': '图片节点',
+        'node.video': '视频节点',
+        'video.placeholder': '描述你想生成的视频…',
         'node.whiteboard': '白板',
         'node.asset': '素材',
         'node.title': '标题',
@@ -152,6 +155,11 @@ window.__ModuleLoader__.load({
         'whiteboard.ellipse': '圆形',
         'whiteboard.arrow': '箭头',
         'whiteboard.dashed': '虚线',
+        'whiteboard.select': '框选',
+        'whiteboard.text': '文字',
+        'whiteboard.textPlaceholder': '输入文字，回车确认',
+        'whiteboard.scale': '缩放',
+        'whiteboard.rotate': '旋转',
         'whiteboard.maximize': '放大画布',
         'label.background': '背景',
         'background.transparent': '透明',
@@ -173,6 +181,7 @@ window.__ModuleLoader__.load({
         'library.deleteFailed': '删除失败',        'crash.title': '这块内容出错了',
         'crash.reset': '重试',
         'label.size': '尺寸',
+        'label.duration': '时长',
         'label.references': '参考图',
         'label.baseUrl': '接口地址',
         'label.apiKey': 'API Key',
@@ -195,6 +204,8 @@ window.__ModuleLoader__.load({
         'annotate.eraser': '橡皮擦',
         'annotate.text': '文字',
         'annotate.textPlaceholder': '输入文字，回车确认',
+        'annotate.scale': '缩放',
+        'annotate.rotate': '旋转',
         'annotate.moving': '移动中',
         'annotate.undo': '撤销',
         'annotate.clear': '清空',
@@ -261,9 +272,9 @@ window.__ModuleLoader__.load({
         'confirm.deleteBody': '节点和它的连线会一起删除，已经保存的图片素材仍然留在磁盘上。',
       },
       en: {
-        'panel.title': 'Simple canvas',
-        'panel.guideDescription': 'Open the simple canvas in the right sidebar',
-        'panel.hint': 'Drag to select · right-drag to pan · scroll to zoom · right-click or double-click to add',
+        'panel.title': 'GEasy简单画布',
+        'panel.guideDescription': 'Open GEasy简单画布 in the right sidebar',
+        'panel.hint': 'Drag to select · right-drag to pan · scroll to zoom · Mac two-finger swipe = pan · right-click or double-click to add',
         'panel.selection': 'Selected {n} · {mod}+C to copy · {mod}+V to paste',
         'panel.multi': 'Selected {n} · right-click empty space or press {mod}+G to group · {mod}+C to copy · {mod}+V to paste',
         'panel.group': 'Click name to rename · drag header to move · {mod}+G to tidy up · right-click frame to ungroup',
@@ -348,6 +359,7 @@ window.__ModuleLoader__.load({
         'file.invalid': 'Choose a UTF-8 text file (TXT, Markdown, CSV or JSON)',
         'file.large': 'Text files cannot exceed 1 MiB',
         'menu.image': 'Image',
+        'menu.video': 'Video',
         'menu.whiteboard': 'Whiteboard',
         'menu.resources': 'Add material',
         'menu.upload': 'Upload',
@@ -355,6 +367,8 @@ window.__ModuleLoader__.load({
         'node.text': 'Text',
         'node.textPlaceholder': 'Write something — a character sheet, or a style note',
         'node.image': 'Image node',
+        'node.video': 'Video node',
+        'video.placeholder': 'Describe the video you want…',
         'node.whiteboard': 'Whiteboard',
         'node.asset': 'Material',
         'node.title': 'Title',
@@ -388,6 +402,11 @@ window.__ModuleLoader__.load({
         'whiteboard.ellipse': 'Circle',
         'whiteboard.arrow': 'Arrow',
         'whiteboard.dashed': 'Dashed line',
+        'whiteboard.select': 'Select',
+        'whiteboard.text': 'Text',
+        'whiteboard.textPlaceholder': 'Type text, press Enter',
+        'whiteboard.scale': 'Scale',
+        'whiteboard.rotate': 'Rotate',
         'whiteboard.maximize': 'Maximize canvas',
         'label.background': 'Background',
         'background.transparent': 'Transparent',
@@ -409,6 +428,7 @@ window.__ModuleLoader__.load({
         'library.deleteFailed': 'Delete failed',        'crash.title': 'This part failed to render',
         'crash.reset': 'Try again',
         'label.size': 'Size',
+        'label.duration': 'Duration',
         'label.references': 'References',
         'label.baseUrl': 'Endpoint',
         'label.apiKey': 'API key',
@@ -431,6 +451,8 @@ window.__ModuleLoader__.load({
         'annotate.eraser': 'Eraser',
         'annotate.text': 'Text',
         'annotate.textPlaceholder': 'Type a label, press Enter',
+        'annotate.scale': 'Scale',
+        'annotate.rotate': 'Rotate',
         'annotate.moving': 'Moving',
         'annotate.undo': 'Undo',
         'annotate.clear': 'Clear',
@@ -683,6 +705,7 @@ window.__ModuleLoader__.load({
      * live catalogue, so an obsolete name cannot reach the provider.
      */
     const DEFAULT_MODEL = 'gpt-image-2.5-flare'
+    const DEFAULT_VIDEO_MODEL = 'seedance-2.0-fast-native'
 
     const MIN_ZOOM = 0.08
     const MAX_ZOOM = 4
@@ -698,8 +721,8 @@ window.__ModuleLoader__.load({
     const WHITEBOARD_MAX_BRUSH = 48
     const WHITEBOARD_DEFAULT_BRUSH = 8
     const WHITEBOARD_DEFAULT_COLOR = '#111111'
-    const WHITEBOARD_MIN_ZOOM = 0.5
-    const WHITEBOARD_MAX_ZOOM = 8
+    const WHITEBOARD_MIN_ZOOM = 0.05
+    const WHITEBOARD_MAX_ZOOM = 16
     const TEXT_ACCEPT = '.txt,.md,.markdown,.csv,.json,text/plain,text/markdown,text/csv,application/json'
     const UPLOAD_ACCEPT = `image/png,image/jpeg,image/webp,image/gif,${TEXT_ACCEPT}`
     const TEXT_LIMIT = 1024 * 1024
@@ -740,6 +763,19 @@ window.__ModuleLoader__.load({
 
 调整
 - 节点除按钮、输入框、下拉框等控件外，几乎任何位置都能按住拖拽移动：图片显示区、文本输入区（拖动超过 4 像素）、标题周围和留白都行；单击文本区仍可编辑。`,
+      '1.12.0': `从 v1.11.1 → v1.12.0 的更新：
+
+新增
+- 视频节点：支持文生视频、图生视频；模型、分辨率、比例、时长可选；一张图片作首帧、多张图片作参考图；Host 提交并轮询任务，完成后可直接播放视频。
+- 白板升级：无限画布、文字工具、框选工具；选中的笔迹、形状或文字可拖动、缩放、旋转；缩放范围 0.05–16。
+- 标注文字支持缩放和旋转手柄，导出沿用变换结果。
+- 会话顶栏右上角新增 GEasy简单画布图标按钮，点击打开右侧简单画布面板。
+- Mac 触控板双指左右滑可拖动画布。
+
+调整
+- 节点引脚改为垂直居中，连线从节点中点起止。
+- 「简单画布」更名为「GEasy简单画布」。
+- 图标改为两个实心小圆点与连线组成的直角方形大写 G。`,
     }
 
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
@@ -751,7 +787,7 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
 
     const EMPTY_STROKES = []
-    const WHITEBOARD_TOOL_KINDS = ['solid', 'soft', 'eraser', 'rect', 'triangle', 'ellipse', 'arrow', 'dashed']
+    const WHITEBOARD_TOOL_KINDS = ['select', 'text', 'solid', 'soft', 'eraser', 'rect', 'triangle', 'ellipse', 'arrow', 'dashed']
     const WHITEBOARD_SHAPE_KINDS = new Set(['rect', 'triangle', 'ellipse', 'arrow', 'dashed'])
     const whiteboardBrush = (value) => (WHITEBOARD_TOOL_KINDS.includes(value) ? value : 'solid')
     const whiteboardBrushSize = (value) => {
@@ -891,6 +927,172 @@ window.__ModuleLoader__.load({
       ctx.restore()
     }
 
+    /* Whiteboard text and selection helpers ---------------------------- */
+
+    const WHITEBOARD_TEXT_DEFAULT_SIZE = 24
+    const WHITEBOARD_TEXT_MIN_SIZE = 8
+    const WHITEBOARD_TEXT_MAX_SIZE = 400
+    let whiteboardMeasureContext = null
+
+    function whiteboardTextSize(item) {
+      const value = Number(item?.size)
+      return Number.isFinite(value) ? clamp(value, WHITEBOARD_TEXT_MIN_SIZE, WHITEBOARD_TEXT_MAX_SIZE) : WHITEBOARD_TEXT_DEFAULT_SIZE
+    }
+
+    function whiteboardTextMetrics(item) {
+      const size = whiteboardTextSize(item)
+      if (whiteboardMeasureContext === null) whiteboardMeasureContext = document.createElement('canvas').getContext('2d')
+      const font = `600 ${String(size)}px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif`
+      const lines = String(item?.text ?? '').split('\n')
+      let width = size * 0.5
+      if (whiteboardMeasureContext !== null) {
+        whiteboardMeasureContext.font = font
+        for (const line of lines) width = Math.max(width, whiteboardMeasureContext.measureText(line).width)
+      } else {
+        width = Math.max(width, Math.max(...lines.map((line) => line.length)) * size * 0.62)
+      }
+      const lineHeight = size * 1.25
+      const height = Math.max(lineHeight, lines.length * lineHeight)
+      const x = item.x
+      const y = item.y
+      return { x, y, w: width, h: height, cx: x + width / 2, cy: y + height / 2, size, lineHeight, lines, font }
+    }
+
+    function drawWhiteboardText(ctx, item) {
+      const m = whiteboardTextMetrics(item)
+      ctx.save()
+      ctx.translate(m.cx, m.cy)
+      ctx.rotate(((item.rotation ?? 0) * Math.PI) / 180)
+      ctx.translate(-m.cx, -m.cy)
+      ctx.font = m.font
+      ctx.fillStyle = whiteboardBrushColor(item.color)
+      ctx.textBaseline = 'top'
+      for (let index = 0; index < m.lines.length; index += 1) {
+        ctx.fillText(m.lines[index], m.x, m.y + index * m.lineHeight)
+      }
+      ctx.restore()
+    }
+
+    function whiteboardItemBounds(item) {
+      if (item.brush === 'text') {
+        const m = whiteboardTextMetrics(item)
+        const angle = ((item.rotation ?? 0) * Math.PI) / 180
+        const cos = Math.cos(angle)
+        const sin = Math.sin(angle)
+        const corners = [
+          [m.x, m.y], [m.x + m.w, m.y], [m.x + m.w, m.y + m.h], [m.x, m.y + m.h],
+        ].map(([px, py]) => [
+          m.cx + (px - m.cx) * cos - (py - m.cy) * sin,
+          m.cy + (px - m.cx) * sin + (py - m.cy) * cos,
+        ])
+        const xs = corners.map(([px]) => px)
+        const ys = corners.map(([, py]) => py)
+        const minX = Math.min(...xs)
+        const minY = Math.min(...ys)
+        return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY }
+      }
+      const points = Array.isArray(item.points) ? item.points : []
+      if (points.length === 0) return null
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      for (const point of points) {
+        if (point.x < minX) minX = point.x
+        if (point.y < minY) minY = point.y
+        if (point.x > maxX) maxX = point.x
+        if (point.y > maxY) maxY = point.y
+      }
+      const pad = Math.max(4, (Number.isFinite(item.size) ? item.size : 4) * 1.2)
+      return { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 }
+    }
+
+    function whiteboardBoundsOfItems(items) {
+      let minX = Infinity
+      let minY = Infinity
+      let maxX = -Infinity
+      let maxY = -Infinity
+      for (const item of items) {
+        const box = whiteboardItemBounds(item)
+        if (box === null) continue
+        minX = Math.min(minX, box.x)
+        minY = Math.min(minY, box.y)
+        maxX = Math.max(maxX, box.x + box.w)
+        maxY = Math.max(maxY, box.y + box.h)
+      }
+      if (!Number.isFinite(minX)) return null
+      return { x: minX, y: minY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 }
+    }
+
+    function rotateWhiteboardPoint(point, centre, radians) {
+      const dx = point.x - centre.x
+      const dy = point.y - centre.y
+      const cos = Math.cos(radians)
+      const sin = Math.sin(radians)
+      return { x: centre.x + dx * cos - dy * sin, y: centre.y + dx * sin + dy * cos }
+    }
+
+    function whiteboardItemAt(items, point, tolerance = 0) {
+      for (let index = items.length - 1; index >= 0; index -= 1) {
+        const box = whiteboardItemBounds(items[index])
+        if (box === null) continue
+        if (point.x >= box.x - tolerance && point.x <= box.x + box.w + tolerance
+          && point.y >= box.y - tolerance && point.y <= box.y + box.h + tolerance) return items[index]
+      }
+      return undefined
+    }
+
+    function transformWhiteboardItems(origin, ids, change) {
+      const selected = new Set(ids)
+      const bounds = whiteboardBoundsOfItems(origin.filter((item) => selected.has(item.id)))
+      if (bounds === null) return origin
+      const centre = { x: bounds.cx, y: bounds.cy }
+      return origin.map((item) => {
+        if (!selected.has(item.id)) return item
+        if (change.type === 'move') {
+          if (item.brush === 'text') return { ...item, x: item.x + change.dx, y: item.y + change.dy }
+          return { ...item, points: item.points.map((p) => ({ x: p.x + change.dx, y: p.y + change.dy })) }
+        }
+        if (change.type === 'scale') {
+          const factor = change.factor
+          if (item.brush === 'text') {
+            const before = whiteboardTextMetrics(item)
+            const size = clamp(whiteboardTextSize(item) * factor, WHITEBOARD_TEXT_MIN_SIZE, WHITEBOARD_TEXT_MAX_SIZE)
+            const after = whiteboardTextMetrics({ ...item, size })
+            const newCentre = {
+              x: centre.x + (before.cx - centre.x) * factor,
+              y: centre.y + (before.cy - centre.y) * factor,
+            }
+            return { ...item, size, x: newCentre.x - after.w / 2, y: newCentre.y - after.h / 2 }
+          }
+          return {
+            ...item,
+            size: Math.max(0.5, (Number.isFinite(item.size) ? item.size : 4) * factor),
+            points: item.points.map((p) => ({
+              x: centre.x + (p.x - centre.x) * factor,
+              y: centre.y + (p.y - centre.y) * factor,
+            })),
+          }
+        }
+        if (change.type === 'rotate') {
+          const radians = (change.delta * Math.PI) / 180
+          if (item.brush === 'text') {
+            const m = whiteboardTextMetrics(item)
+            const oldCentre = { x: m.cx, y: m.cy }
+            const newCentre = rotateWhiteboardPoint(oldCentre, centre, radians)
+            return {
+              ...item,
+              rotation: ((item.rotation ?? 0) + change.delta + 540) % 360 - 180,
+              x: newCentre.x - m.w / 2,
+              y: newCentre.y - m.h / 2,
+            }
+          }
+          return { ...item, points: item.points.map((p) => rotateWhiteboardPoint(p, centre, radians)) }
+        }
+        return item
+      })
+    }
+
     function drawWhiteboard(canvas, strokes, view) {
       if (canvas === null) return
       const ctx = canvas.getContext('2d')
@@ -902,7 +1104,10 @@ window.__ModuleLoader__.load({
       ctx.fillStyle = '#ffffff'
       ctx.fillRect(0, 0, canvas.width, canvas.height)
       ctx.setTransform(ratio * zoom, 0, 0, ratio * zoom, ratio * (view?.x ?? 0), ratio * (view?.y ?? 0))
-      for (const stroke of Array.isArray(strokes) ? strokes : []) drawWhiteboardStroke(ctx, stroke)
+      for (const stroke of Array.isArray(strokes) ? strokes : []) {
+        if (stroke.brush === 'text') drawWhiteboardText(ctx, stroke)
+        else drawWhiteboardStroke(ctx, stroke)
+      }
     }
 
     function assetUrl(id) {
@@ -1072,7 +1277,7 @@ window.__ModuleLoader__.load({
     function acceptsLink(source, kind) {
       // A whiteboard accepts any linkable source, and its own output can feed
       // an image node or another whiteboard.
-      return kind === 'whiteboard' || kind === 'image' || (kind === 'merge' && isTextSource(source))
+      return kind === 'whiteboard' || kind === 'image' || kind === 'video' || (kind === 'merge' && isTextSource(source))
     }
 
     /**
@@ -1123,10 +1328,31 @@ window.__ModuleLoader__.load({
           x: typeof node.x === 'number' ? node.x : 60,
           y: typeof node.y === 'number' ? node.y : 60,
           baseWidth: typeof node.baseWidth === 'number' ? node.baseWidth : WHITEBOARD_WIDTH,
-          strokes: Array.isArray(node.strokes) ? node.strokes : [],
-          brush: node.brush === 'soft' ? 'soft' : 'solid',
+          strokes: (Array.isArray(node.strokes) ? node.strokes : []).map((stroke, index) =>
+            stroke !== null && typeof stroke === 'object' && typeof stroke.id === 'string'
+              ? stroke
+              : { ...stroke, id: `wb-legacy-${String(node.id)}-${String(index)}` },
+          ),
+          brush: whiteboardBrush(node.brush),
           brushSize: whiteboardBrushSize(node.brushSize),
           brushColor: whiteboardBrushColor(node.brushColor),
+          status: 'ready',
+          error: '',
+        }
+      }
+      if (node.kind === 'video') {
+        return {
+          ...node,
+          kind: 'video',
+          x: typeof node.x === 'number' ? node.x : 60,
+          y: typeof node.y === 'number' ? node.y : 60,
+          baseWidth: typeof node.baseWidth === 'number' ? node.baseWidth : IMAGE_WIDTH,
+          prompt: typeof node.prompt === 'string' ? node.prompt : '',
+          model: typeof node.model === 'string' ? node.model : DEFAULT_VIDEO_MODEL,
+          resolution: typeof node.resolution === 'string' ? node.resolution : '720p',
+          ratio: typeof node.ratio === 'string' ? node.ratio : '16:9',
+          seconds: typeof node.seconds === 'number' ? node.seconds : 5,
+          history: Array.isArray(node.history) ? node.history : typeof node.assetId === 'string' ? [node.assetId] : [],
           status: 'ready',
           error: '',
         }
@@ -1343,6 +1569,7 @@ window.__ModuleLoader__.load({
         { id: 'text', icon: 'text', label: t('menu.text'), group: 'node' },
         { id: 'merge', icon: 'merge', label: t('menu.merge'), group: 'node' },
         { id: 'image', icon: 'imagePlus', label: t('menu.image'), group: 'node' },
+        { id: 'video', icon: 'video', label: t('menu.video'), group: 'node' },
         { id: 'whiteboard', icon: 'pen', label: t('menu.whiteboard'), group: 'node' },
         { id: 'file', icon: 'file', label: t('menu.file'), group: 'material' },
         { id: 'upload', icon: 'upload', label: t('menu.upload'), group: 'material' },
@@ -1366,6 +1593,12 @@ window.__ModuleLoader__.load({
     /* ------------------------------------------------------------------ *
      * Styles
      * ------------------------------------------------------------------ */
+
+    const HEADER_BUTTON_CSS = `
+.icv-header-btn{display:inline-flex;flex:none;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:28px;background:transparent;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.icv-header-btn:hover,.icv-header-btn:focus-visible{color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-interactive-bg-hover)}
+.icv-header-btn svg{flex:none}
+`
 
     const CSS = `
 .icv-root{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;position:relative}
@@ -1441,6 +1674,8 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-node-kind{display:inline-flex;align-items:center;gap:5px;font-weight:600;color:var(--dsw-alias-label-primary)}
 .icv-node-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-brand-primary);flex:none}
 .icv-node-body{display:flex;flex-direction:column;min-height:0}
+.icv-video-wrap{position:relative;background:var(--dsw-alias-bg-layer-2)}
+.icv-video{display:block;width:100%;max-height:480px;background:#000;object-fit:contain}
 .icv-thumb{display:block;width:100%;object-fit:contain;background:var(--dsw-alias-bg-layer-2);cursor:default}
 .icv-thumb-wrap{position:relative;cursor:default;background:var(--dsw-alias-bg-layer-2)}
 .icv-thumb-action{position:absolute;right:8px;bottom:8px;z-index:3;display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.28)}
@@ -1477,6 +1712,10 @@ body[data-ds-dark-theme] .icv-thumb-zoom:hover{color:var(--dsw-static-neutral-bl
 .icv-annotate-layer[data-tool="eraser"]{cursor:cell}
 .icv-annotate-layer[data-selected="true"]{cursor:move}
 .icv-annotate-sel{position:absolute;pointer-events:none;border:1.5px dashed var(--dsw-alias-brand-primary);border-radius:3px;box-shadow:0 0 0 1px rgba(255,255,255,.55)}
+.icv-annotate-handle{position:absolute;width:14px;height:14px;border-radius:50%;border:2px solid var(--dsw-alias-brand-primary);background:#fff;pointer-events:auto;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.32);box-sizing:border-box}
+.icv-annotate-handle-scale{right:-8px;bottom:-8px;cursor:nwse-resize}
+.icv-annotate-handle-rotate{left:50%;top:-26px;margin-left:-7px;cursor:grab}
+.icv-annotate-handle-rotate:after{content:"";position:absolute;left:5px;top:11px;width:1px;height:12px;background:var(--dsw-alias-brand-primary)}
 .icv-annotate-bar{display:flex;align-items:center;gap:6px;padding:8px 12px;flex-wrap:wrap;border-top:1px solid var(--dsw-alias-border-l1)}
 .icv-annotate-typing{display:flex;align-items:center;gap:6px;padding:8px 12px;flex-wrap:wrap;border-top:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary)}
 .icv-annotate-tool{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 9px;border:1px solid var(--dsw-alias-border-l1);border-radius:7px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer}
@@ -1527,8 +1766,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 @keyframes icv-spin{to{transform:rotate(360deg)}}
 .icv-port{position:absolute;width:11px;height:11px;border-radius:50%;background:var(--dsw-alias-bg-layer-1);border:2px solid var(--dsw-alias-border-l2);cursor:crosshair;z-index:4}
 .icv-port:hover{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary)}
-.icv-port-out{right:-6px;top:${String(DOT_TOP - 5)}px}
-.icv-port-in{left:-6px;top:${String(DOT_TOP - 5)}px;cursor:default}
+.icv-port-out{right:-6px;top:50%;transform:translateY(-50%)}
+.icv-port-in{left:-6px;top:50%;transform:translateY(-50%);cursor:default}
 .icv-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-border-l2) 50% 100%);border-bottom-right-radius:11px;opacity:.75}
 .icv-resize:hover{opacity:1;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-brand-primary) 50% 100%)}
 .icv-whiteboard{display:flex;flex-direction:column;min-height:0}
@@ -1540,11 +1779,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-wb-png{font-size:10px;font-weight:700;letter-spacing:.03em}
 .icv-wb-range{width:56px;height:18px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .icv-wb-color{width:26px;height:22px;padding:1px;border:1px solid var(--dsw-alias-border-l1);border-radius:5px;background:var(--dsw-alias-bg-layer-2);cursor:pointer}
-.icv-wb-stage{position:relative}
+.icv-wb-stage{position:relative;overflow:hidden}
 .icv-wb-side{position:absolute;left:8px;top:8px;z-index:4;display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 4px;border-radius:16px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 2px 8px rgba(0,0,0,.25)}
 .icv-wb-range-v{writing-mode:vertical-lr;direction:rtl;width:22px;height:100px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
 .icv-wb-color-dot{width:24px;height:24px;padding:0;border:2px solid var(--dsw-alias-bg-layer-1);border-radius:50%;background:var(--dsw-alias-bg-layer-2);cursor:pointer;box-sizing:border-box;appearance:none;-webkit-appearance:none;overflow:hidden}
 .icv-wb-canvas{display:block;width:100%;height:auto;aspect-ratio:7 / 5;background:#fff;cursor:crosshair;touch-action:none;user-select:none}
+.icv-wb-typebar{display:flex;align-items:center;gap:6px;padding:6px 8px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);flex-wrap:wrap}
+.icv-wb-typeinput{flex:1 1 180px;min-width:120px;height:26px;font-size:12px}
+.icv-wb-sel{position:absolute;pointer-events:none;border:1.5px dashed var(--dsw-alias-brand-primary);border-radius:4px;box-shadow:0 0 0 1px rgba(255,255,255,.55);z-index:4}
+.icv-wb-marquee{position:absolute;pointer-events:none;border:1px dashed var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 12%,transparent);z-index:3}
+.icv-wb-handle{position:absolute;width:16px;height:16px;border-radius:50%;border:2px solid var(--dsw-alias-brand-primary);background:#fff;pointer-events:auto;touch-action:none;box-shadow:0 1px 4px rgba(0,0,0,.32);box-sizing:border-box}
+.icv-wb-handle-scale{right:-9px;bottom:-9px;cursor:nwse-resize}
+.icv-wb-handle-rotate{left:50%;top:-28px;margin-left:-8px;cursor:grab}
+.icv-wb-handle-rotate:after{content:"";position:absolute;left:6px;top:13px;width:1px;height:14px;background:var(--dsw-alias-brand-primary)}
 .icv-minimap{position:absolute;right:12px;bottom:12px;width:168px;height:112px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);opacity:.94;overflow:hidden;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.14)}
 .icv-marquee{position:absolute;z-index:8;pointer-events:none;border:1px solid var(--dsw-alias-brand-primary);background:color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent);border-radius:2px}
 .icv-minimap-node{position:absolute;border-radius:2px;background:var(--dsw-alias-border-l2)}
@@ -1645,6 +1892,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       gear: 'M12 15.4a3.4 3.4 0 1 0 0-6.8 3.4 3.4 0 0 0 0 6.8zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.2-2.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 10 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.7 1.7 0 0 0 21 11a2 2 0 1 1 0 4z',
       crop: 'M6 3v13a2 2 0 0 0 2 2h13M3 6h13a2 2 0 0 1 2 2v13',
       image: 'M4 5h16v14H4zM4 15l4-4 4 4 3-3 5 5',
+      video: 'M4 6h12v12H4zM16 10l4-2v8l-4-2z',
       close: 'M6 6l12 12M18 6 6 18',
       link: 'M10 13a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 6.3M14 11a4 4 0 0 0-5.7 0L6 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3',
       chevronLeft: 'M15 6l-6 6 6 6',
@@ -1682,6 +1930,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       undo: 'M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5',
       pngExport: 'M12 4v12M7 9l5-5 5 5M4 20h16',
       grid: 'M4 4h16v16H4zM9.3 4v16M14.6 4v16M4 9.3h16M4 14.6h16',
+      pointer: 'M5 3l14 8-6 1.5L10 20z',
     }
 
     function Icon({ name, size }) {
@@ -2378,7 +2627,21 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * own scale off the same slider.
      */
     function labelFont(item, width) {
-      return Math.max(11, Math.round((item.size * width) / 220))
+      const scale = Number.isFinite(item?.scale) && item.scale > 0 ? clamp(item.scale, 0.2, 8) : 1
+      return Math.max(8, Math.round((item.size * width) / 220 * scale))
+    }
+
+    /** Size, centre and angle of one label in image pixels. */
+    function labelMetrics(item, width, height) {
+      const font = labelFont(item, width)
+      const boxWidth = Math.max(font * 0.8, String(item.text ?? '').length * font * 0.62)
+      const boxHeight = font * 1.3
+      const x = item.x * width
+      const y = item.y * (Number.isFinite(height) ? height : width)
+      const cx = x + boxWidth / 2
+      const cy = y + boxHeight / 2
+      const rotation = Number.isFinite(item?.rotation) ? item.rotation : 0
+      return { font, x, y, w: boxWidth, h: boxHeight, cx, cy, angle: (rotation * Math.PI) / 180, rotation }
     }
 
     /**
@@ -2389,13 +2652,20 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * somewhere other than the text.
      */
     function labelBox(item, width, height) {
-      const font = labelFont(item, width)
-      return {
-        x: item.x * width,
-        y: item.y * height,
-        w: Math.max(font * 0.8, String(item.text ?? '').length * font * 0.62),
-        h: font * 1.3,
-      }
+      const m = labelMetrics(item, width, height)
+      const cos = Math.cos(m.angle)
+      const sin = Math.sin(m.angle)
+      const corners = [
+        [m.x, m.y],
+        [m.x + m.w, m.y],
+        [m.x + m.w, m.y + m.h],
+        [m.x, m.y + m.h],
+      ].map(([px, py]) => [m.cx + (px - m.cx) * cos - (py - m.cy) * sin, m.cy + (px - m.cx) * sin + (py - m.cy) * cos])
+      const xs = corners.map(([px]) => px)
+      const ys = corners.map(([, py]) => py)
+      const minX = Math.min(...xs)
+      const minY = Math.min(...ys)
+      return { x: minX, y: minY, w: Math.max(...xs) - minX, h: Math.max(...ys) - minY }
     }
 
     /** Paint one stroke onto a 2D context. */
@@ -2459,16 +2729,20 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
     function drawLabel(ctx, item, width, height) {
       const text = String(item.text ?? '')
       if (text === '') return
-      const font = labelFont(item, width)
+      const m = labelMetrics(item, width, height)
+      const font = m.font
       ctx.save()
+      ctx.translate(m.cx, m.cy)
+      ctx.rotate(m.angle)
+      ctx.translate(-m.cx, -m.cy)
       ctx.font = `600 ${String(font)}px system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif`
       ctx.textBaseline = 'top'
       ctx.lineJoin = 'round'
       ctx.lineWidth = Math.max(2, font / 7)
       ctx.strokeStyle = 'rgba(0,0,0,.55)'
-      ctx.strokeText(text, item.x * width, item.y * height)
+      ctx.strokeText(text, m.x, m.y)
       ctx.fillStyle = item.color
-      ctx.fillText(text, item.x * width, item.y * height)
+      ctx.fillText(text, m.x, m.y)
       ctx.restore()
     }
 
@@ -2488,10 +2762,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      */
     function hitsItem(point, item, width, height) {
       if (item.kind === 'text') {
-        const box = labelBox(item, width, height)
+        const m = labelMetrics(item, width, height)
         const x = point.x * width
         const y = point.y * height
-        return x >= box.x - 4 && x <= box.x + box.w + 4 && y >= box.y - 4 && y <= box.y + box.h + 4
+        const cos = Math.cos(-m.angle)
+        const sin = Math.sin(-m.angle)
+        const dx = x - m.cx
+        const dy = y - m.cy
+        const lx = m.cx + dx * cos - dy * sin
+        const ly = m.cy + dx * sin + dy * cos
+        return lx >= m.x - 4 && lx <= m.x + m.w + 4 && ly >= m.y - 4 && ly <= m.y + m.h + 4
       }
       if (item.tool === 'square') {
         const points = Array.isArray(item.points) ? item.points : []
@@ -2641,7 +2921,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (typing !== null && typing.value !== '') {
           drawLabel(
             ctx,
-            { kind: 'text', text: typing.value, x: typing.x, y: typing.y, color: typing.color, size: typing.size },
+            {
+              kind: 'text', text: typing.value, x: typing.x, y: typing.y,
+              color: typing.color, size: typing.size, scale: typing.scale, rotation: typing.rotation,
+            },
             width,
             height,
           )
@@ -2729,7 +3012,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const id = newId('lbl')
           setItems((list) => [
             ...list,
-            { kind: 'text', id, x: current.x, y: current.y, text: value, color: current.color, size: current.size },
+            {
+              kind: 'text', id, x: current.x, y: current.y, text: value,
+              color: current.color, size: current.size, scale: current.scale ?? 1, rotation: current.rotation ?? 0,
+            },
           ])
           // A fresh label is picked up straight away, so it can be nudged into
           // place without hunting for it again.
@@ -2840,7 +3126,69 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         event.preventDefault()
         event.stopPropagation()
         setSelected(hit.id)
-        setTyping({ id: hit.id, x: hit.x, y: hit.y, value: hit.text, color: hit.color, size: hit.size })
+        setTyping({
+          id: hit.id, x: hit.x, y: hit.y, value: hit.text, color: hit.color, size: hit.size,
+          scale: hit.scale ?? 1, rotation: hit.rotation ?? 0,
+        })
+      }
+
+      /**
+       * Drag the corner handle to scale a label, or the top handle to rotate it.
+       * The text centre stays put while scaling. Both values are stored on the
+       * text item, so the preview and the exported PNG use the same geometry.
+       */
+      const beginTextTransform = (event, mode) => {
+        event.preventDefault()
+        event.stopPropagation()
+        const id = selectedRef.current
+        if (id === null) return
+        const item = itemsRef.current.find((entry) => entry.id === id)
+        const { width, height } = pictureSize()
+        if (item === undefined || item.kind !== 'text' || width === 0 || height === 0) return
+        const origin = { ...item, scale: item.scale ?? 1, rotation: item.rotation ?? 0 }
+        const m = labelMetrics(origin, width, height)
+        const startPoint = pointOf(event)
+        const startX = startPoint.x * width
+        const startY = startPoint.y * height
+        const startDistance = Math.max(1, Math.hypot(startX - m.cx, startY - m.cy))
+        const startAngle = Math.atan2(startY - m.cy, startX - m.cx)
+        const pointerId = event.pointerId
+
+        const move = (moveEvent) => {
+          if (moveEvent.pointerId !== pointerId) return
+          moveEvent.preventDefault()
+          const point = pointOf(moveEvent)
+          const px = point.x * width
+          const py = point.y * height
+          if (mode === 'scale') {
+            const factor = Math.hypot(px - m.cx, py - m.cy) / startDistance
+            const scale = clamp((origin.scale ?? 1) * factor, 0.25, 8)
+            const scaledFont = Math.max(8, Math.round((origin.size * width) / 220 * scale))
+            const scaledW = Math.max(scaledFont * 0.8, String(origin.text ?? '').length * scaledFont * 0.62)
+            const scaledH = scaledFont * 1.3
+            setItems((list) => list.map((entry) => (
+              entry.id === id
+                ? { ...origin, scale, x: (m.cx - scaledW / 2) / width, y: (m.cy - scaledH / 2) / height }
+                : entry
+            )))
+            return
+          }
+          const angle = Math.atan2(py - m.cy, px - m.cx)
+          const degree = (angle - startAngle) * 180 / Math.PI + (origin.rotation ?? 0)
+          const normalized = ((degree + 540) % 360) - 180
+          setItems((list) => list.map((entry) => (
+            entry.id === id ? { ...origin, rotation: Math.round(normalized * 10) / 10 } : entry
+          )))
+        }
+        const up = (upEvent) => {
+          if (upEvent.pointerId !== pointerId) return
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
       }
 
       /** Composite picture + marks into a PNG and hand it back. */
@@ -2915,6 +3263,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           top: `${String(top * 100)}%`,
           width: `${String(Math.max(0.4, (right - left) * 100))}%`,
           height: `${String(Math.max(0.4, (bottom - top) * 100))}%`,
+          rotation: item.kind === 'text' ? (item.rotation ?? 0) : 0,
+          isText: item.kind === 'text',
         }
       })()
 
@@ -2981,7 +3331,38 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               }),
               // Selection chrome is HTML, not canvas: it must never end up in
               // the exported PNG.
-              outline === null ? null : h('div', { className: 'icv-annotate-sel', style: outline }),
+              outline === null
+                ? null
+                : h(
+                    'div',
+                    {
+                      className: 'icv-annotate-sel',
+                      style: {
+                        left: outline.left,
+                        top: outline.top,
+                        width: outline.width,
+                        height: outline.height,
+                        transform: outline.rotation !== 0 ? `rotate(${String(outline.rotation)}deg)` : undefined,
+                        transformOrigin: 'center center',
+                      },
+                    },
+                    outline.isText
+                      ? h('span', {
+                          className: 'icv-annotate-handle icv-annotate-handle-scale',
+                          title: t('annotate.scale'),
+                          'aria-label': t('annotate.scale'),
+                          onPointerDown: (event) => beginTextTransform(event, 'scale'),
+                        })
+                      : null,
+                    outline.isText
+                      ? h('span', {
+                          className: 'icv-annotate-handle icv-annotate-handle-rotate',
+                          title: t('annotate.rotate'),
+                          'aria-label': t('annotate.rotate'),
+                          onPointerDown: (event) => beginTextTransform(event, 'rotate'),
+                        })
+                      : null,
+                  ),
             ),
           ),
           typing === null
@@ -4176,6 +4557,131 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Prompt editor — the inline textarea and its expanded modal twin
      * ------------------------------------------------------------------ */
 
+    /** Controls for a video node: prompt, model, ratio, resolution and duration. */
+    function VideoEditor({ node, t, graph, options, onPatch, onGenerate, busy }) {
+      const models = Array.isArray(options) ? options : []
+      const current = models.find((entry) => entry.value === node.model) ?? models[0] ?? null
+      const currentValue = current?.value ?? (node.model ?? '')
+      const choices = currentValue !== '' && !models.some((entry) => entry.value === currentValue)
+        ? [...models, { value: currentValue, label: `${currentValue} · ${t('option.custom')}` }]
+        : models
+      const resolutions = current?.resolutions?.length ? current.resolutions : ['720p']
+      const ratios = current?.ratios?.length ? current.ratios : ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']
+      const resolution = resolutions.includes(node.resolution) ? node.resolution : resolutions[0]
+      const ratio = node.ratio === 'auto' || ratios.includes(node.ratio)
+        ? node.ratio
+        : (ratios.includes('16:9') ? '16:9' : ratios[0])
+      const durationMin = current?.durationMin ?? 1
+      const durationMax = current?.durationMax ?? 15
+      const seconds = clamp(Number(node.seconds) || current?.defaultDuration || 5, durationMin, durationMax)
+      const linked = graph.linked(node.id)
+      const changeModel = (event) => {
+        const value = event.target.value
+        const next = models.find((entry) => entry.value === value)
+        onPatch(node.id, {
+          model: value,
+          resolution: next?.resolutions?.[0] ?? '',
+          ratio: node.ratio === 'auto' || (next?.ratios ?? []).includes(node.ratio) ? node.ratio : '16:9',
+          seconds: clamp(Number(node.seconds) || 5, next?.durationMin ?? 1, next?.durationMax ?? 15),
+        })
+      }
+      return h(
+        'div',
+        null,
+        linked ? h('div', { className: 'icv-linked' },
+          h('div', { className: 'icv-text-caption' }, t('text.linked', { n: graph.inputs(node.id).length })),
+          h('textarea', { className: 'icv-text', readOnly: true, value: linked, rows: 2, 'aria-label': t('text.linked', { n: graph.inputs(node.id).length }) }),
+        ) : null,
+        h(
+          'div',
+          { className: 'icv-prompt-wrap' },
+          h('textarea', {
+            className: 'icv-prompt',
+            value: node.prompt ?? '',
+            placeholder: t('video.placeholder'),
+            spellCheck: false,
+            onChange: (event) => onPatch(node.id, { prompt: event.target.value }),
+            onKeyDown: (event) => event.stopPropagation(),
+          }),
+        ),
+        h(
+          'div',
+          { className: 'icv-controls' },
+          h('span', { className: 'icv-node-dot', style: { background: 'var(--dsw-alias-label-secondary)' } }),
+          h('span', { className: 'icv-controls-label' }, t('label.model')),
+          models.length === 0
+            ? h('span', { className: 'icv-chip icv-chip-warn' }, t('label.noModel'))
+            : h(
+                'select',
+                {
+                  className: 'icv-select icv-select-model',
+                  value: currentValue,
+                  'aria-label': t('label.model'),
+                  onChange: changeModel,
+                },
+                ...choices.map((entry) => h('option', { key: entry.value, value: entry.value }, entry.label)),
+              ),
+          h(
+            'select',
+            {
+              className: 'icv-select',
+              value: ratio,
+              'aria-label': t('label.ratio'),
+              onChange: (event) => onPatch(node.id, { ratio: event.target.value }),
+            },
+            ...(ratios.includes('auto') ? [] : ['auto']).concat(ratios).map((value) =>
+              h('option', { key: value, value }, value === 'auto' ? t('ratio.auto') : value),
+            ),
+          ),
+          h(
+            'select',
+            {
+              className: 'icv-select',
+              value: resolution,
+              'aria-label': t('label.resolution'),
+              onChange: (event) => onPatch(node.id, { resolution: event.target.value }),
+            },
+            ...resolutions.map((value) => h('option', { key: value, value }, value)),
+          ),
+          h('span', { className: 'icv-controls-label' }, t('label.duration')),
+          h(
+            'select',
+            {
+              className: 'icv-select',
+              value: String(seconds),
+              'aria-label': t('label.duration'),
+              onChange: (event) => onPatch(node.id, { seconds: Number(event.target.value) }),
+            },
+            ...Array.from({ length: durationMax - durationMin + 1 }, (_, index) => durationMin + index).map((value) =>
+              h('option', { key: String(value), value: String(value) }, `${String(value)} 秒`),
+            ),
+          ),
+        ),
+        h(
+          'div',
+          { className: 'icv-node-foot' },
+          h('div', { className: 'icv-spacer', style: { flex: 1 } }),
+          busy ? h('span', { className: 'icv-chip icv-chip-warn' }, t('status.generating')) : null,
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'icv-btn icv-btn-primary',
+              disabled: busy,
+              title: t('action.generate'),
+              onClick: () => onGenerate(node.id),
+            },
+            busy ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'spark', size: 14 }),
+            h('span', null, hasVideoTitle(node) ? t('action.regenerate') : t('action.generate')),
+          ),
+        ),
+      )
+    }
+
+    function hasVideoTitle(node) {
+      return typeof node?.assetId === 'string' && node.assetId !== ''
+    }
+
     function PromptEditor({ node, t, graph, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings }) {
       const inputCount = graph.inputs(node.id).length
       const linked = graph.linked(node.id)
@@ -4525,8 +5031,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      */
     function WhiteboardSurface({ node, t, titleText, onSelect, onPatch, onMaximize, active = true }) {
       const canvasRef = useRef(null)
+      const inputRef = useRef(null)
       const drawingRef = useRef(null)
       const panRef = useRef(null)
+      const interactionRef = useRef(null)
       const strokes = Array.isArray(node.strokes) ? node.strokes : EMPTY_STROKES
       const strokesRef = useRef(strokes)
       strokesRef.current = strokes
@@ -4536,10 +5044,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [view, setView] = useState({ k: 1, x: 0, y: 0 })
       const viewRef = useRef(view)
       viewRef.current = view
+      const [selection, setSelection] = useState([])
+      const selectionRef = useRef(selection)
+      selectionRef.current = selection
+      const [marquee, setMarquee] = useState(null)
+      const [typing, setTyping] = useState(null)
+      const typingRef = useRef(typing)
+      typingRef.current = typing
 
       useEffect(() => {
         drawWhiteboard(canvasRef.current, strokes, view)
       }, [strokes, view])
+
+      useEffect(() => {
+        const ids = new Set(strokes.map((item) => item.id))
+        setSelection((current) => {
+          const next = current.filter((id) => ids.has(id))
+          return next.length === current.length ? current : next
+        })
+      }, [strokes])
+
+      useEffect(() => {
+        if (typing !== null && inputRef.current !== null) inputRef.current.focus()
+      }, [typing])
 
       const zoomAtView = (clientX, clientY, factor) => {
         const canvas = canvasRef.current
@@ -4580,13 +5107,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         return () => canvas.removeEventListener('wheel', onWheel)
       }, [active])
 
+      // No clamp here: the board has no edges. The view is a window onto
+      // unbounded world coordinates; panning and zooming simply move it.
       const boardPoint = (canvas, event) => {
         const rect = canvas.getBoundingClientRect()
         if (rect.width <= 0 || rect.height <= 0) return null
         const view = viewRef.current
         return {
-          x: clamp((((event.clientX - rect.left) / rect.width) * WHITEBOARD_WIDTH - view.x) / view.k, 0, WHITEBOARD_WIDTH),
-          y: clamp((((event.clientY - rect.top) / rect.height) * WHITEBOARD_HEIGHT - view.y) / view.k, 0, WHITEBOARD_HEIGHT),
+          x: (((event.clientX - rect.left) / rect.width) * WHITEBOARD_WIDTH - view.x) / view.k,
+          y: (((event.clientY - rect.top) / rect.height) * WHITEBOARD_HEIGHT - view.y) / view.k,
         }
       }
 
@@ -4606,6 +5135,45 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         try { canvas.setPointerCapture(event.pointerId) } catch { /* pointer capture is an optimisation */ }
       }
 
+      const commitTyping = () => {
+        const current = typingRef.current
+        if (current === null) return
+        setTyping(null)
+        const value = current.value.trim()
+        const list = strokesRef.current
+        if (current.id === undefined) {
+          if (value === '') return
+          const id = newId('wbt')
+          const next = [...list, {
+            id, brush: 'text', x: current.x, y: current.y, text: value,
+            color: current.color, size: current.size, rotation: 0,
+          }]
+          strokesRef.current = next
+          onPatch(node.id, { strokes: next })
+          setSelection([id])
+          return
+        }
+        const next = value === ''
+          ? list.filter((item) => item.id !== current.id)
+          : list.map((item) => (item.id === current.id ? { ...item, text: value } : item))
+        strokesRef.current = next
+        onPatch(node.id, { strokes: next })
+        if (value === '') setSelection([])
+      }
+
+      const beginTextTyping = (point, existing) => {
+        if (existing !== undefined) {
+          setSelection([existing.id])
+          setTyping({
+            id: existing.id, x: existing.x, y: existing.y, value: existing.text,
+            color: existing.color, size: whiteboardTextSize(existing),
+          })
+          return
+        }
+        setSelection([])
+        setTyping({ x: point.x, y: point.y, value: '', color: brushColor, size: WHITEBOARD_TEXT_DEFAULT_SIZE })
+      }
+
       const beginStroke = (event) => {
         if (event.button === 1 || event.button === 2) {
           beginViewPan(event)
@@ -4623,7 +5191,34 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         const card = canvas.closest('.icv-node')
         if (card !== null) card.focus({ preventScroll: true })
         try { canvas.setPointerCapture(event.pointerId) } catch { /* pointer capture is an optimisation */ }
-        const stroke = { brush, color: brushColor, size: brushSize, points: [point] }
+
+        if (brush === 'select') {
+          const tolerance = 10 / Math.max(0.2, viewRef.current.k)
+          const hit = whiteboardItemAt(strokesRef.current, point, tolerance)
+          if (hit === undefined) {
+            setSelection([])
+            interactionRef.current = { kind: 'marquee', pointerId: event.pointerId, start: point }
+            setMarquee({ x: point.x, y: point.y, w: 0, h: 0 })
+            return
+          }
+          const current = selectionRef.current
+          const ids = current.includes(hit.id) ? current.slice() : [hit.id]
+          setSelection(ids)
+          interactionRef.current = {
+            kind: 'move', pointerId: event.pointerId, start: point, ids,
+            origin: strokesRef.current,
+          }
+          return
+        }
+
+        if (brush === 'text') {
+          if (typingRef.current !== null) return
+          const hit = whiteboardItemAt(strokesRef.current.filter((item) => item.brush === 'text'), point, 8 / Math.max(0.2, viewRef.current.k))
+          beginTextTyping(point, hit)
+          return
+        }
+
+        const stroke = { id: newId('wb'), brush, color: brushColor, size: brushSize, points: [point] }
         drawingRef.current = { pointerId: event.pointerId, stroke, last: point, shape: WHITEBOARD_SHAPE_KINDS.has(brush) }
         const ctx = canvas.getContext('2d')
         if (ctx === null) return
@@ -4644,6 +5239,32 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }))
           return
         }
+
+        const interaction = interactionRef.current
+        if (interaction !== null && interaction.pointerId === event.pointerId) {
+          event.preventDefault()
+          event.stopPropagation()
+          const canvas = canvasRef.current
+          if (canvas === null) return
+          const point = boardPoint(canvas, event)
+          if (point === null) return
+          if (interaction.kind === 'marquee') {
+            setMarquee({
+              x: Math.min(interaction.start.x, point.x), y: Math.min(interaction.start.y, point.y),
+              w: Math.abs(point.x - interaction.start.x), h: Math.abs(point.y - interaction.start.y),
+            })
+            return
+          }
+          if (interaction.kind === 'move') {
+            const next = transformWhiteboardItems(interaction.origin, interaction.ids, {
+              type: 'move', dx: point.x - interaction.start.x, dy: point.y - interaction.start.y,
+            })
+            strokesRef.current = next
+            onPatch(node.id, { strokes: next })
+          }
+          return
+        }
+
         const drawing = drawingRef.current
         if (drawing === null || drawing.pointerId !== event.pointerId) return
         event.preventDefault()
@@ -4680,6 +5301,35 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           try { event.currentTarget.releasePointerCapture(event.pointerId) } catch { /* already released */ }
           return
         }
+
+        const interaction = interactionRef.current
+        if (interaction !== null && interaction.pointerId === event.pointerId) {
+          event.preventDefault()
+          event.stopPropagation()
+          interactionRef.current = null
+          try { event.currentTarget.releasePointerCapture(event.pointerId) } catch { /* already released */ }
+          if (interaction.kind === 'marquee') {
+            const canvas = canvasRef.current
+            const point = canvas === null ? null : boardPoint(canvas, event)
+            if (point !== null) {
+              const rect = {
+                x: Math.min(interaction.start.x, point.x), y: Math.min(interaction.start.y, point.y),
+                w: Math.abs(point.x - interaction.start.x), h: Math.abs(point.y - interaction.start.y),
+              }
+              if (rect.w > 1 || rect.h > 1) {
+                const ids = strokesRef.current.filter((item) => {
+                  const box = whiteboardItemBounds(item)
+                  return box !== null && box.x <= rect.x + rect.w && box.x + box.w >= rect.x
+                    && box.y <= rect.y + rect.h && box.y + box.h >= rect.y
+                }).map((item) => item.id)
+                setSelection(ids)
+              }
+            }
+            setMarquee(null)
+          }
+          return
+        }
+
         const drawing = drawingRef.current
         if (drawing === null || drawing.pointerId !== event.pointerId) return
         event.preventDefault()
@@ -4699,7 +5349,72 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         onPatch(node.id, { strokes: next })
       }
 
-      /** Step back one stroke. Repeating it walks back as far as the first mark. */
+      /** Drag a corner to scale, or the top dot to rotate, the selected marks. */
+      const beginTransform = (event, mode) => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const ids = selectionRef.current.slice()
+        const origin = strokesRef.current
+        if (ids.length === 0) return
+        const bounds = whiteboardBoundsOfItems(origin.filter((item) => ids.includes(item.id)))
+        const canvas = canvasRef.current
+        if (bounds === null || canvas === null) return
+        const point = boardPoint(canvas, event)
+        if (point === null) return
+        const centre = { x: bounds.cx, y: bounds.cy }
+        const startDistance = Math.max(0.01, Math.hypot(point.x - centre.x, point.y - centre.y))
+        const startAngle = Math.atan2(point.y - centre.y, point.x - centre.x)
+        let lastAngle = startAngle
+        let turned = 0
+        const pointerId = event.pointerId
+        const move = (moveEvent) => {
+          if (moveEvent.pointerId !== pointerId) return
+          moveEvent.preventDefault()
+          const at = boardPoint(canvas, moveEvent)
+          if (at === null) return
+          let change
+          if (mode === 'scale') {
+            const factor = clamp(Math.hypot(at.x - centre.x, at.y - centre.y) / startDistance, 0.1, 20)
+            change = { type: 'scale', factor }
+          } else {
+            const angle = Math.atan2(at.y - centre.y, at.x - centre.x)
+            let step = angle - lastAngle
+            while (step > Math.PI) step -= Math.PI * 2
+            while (step < -Math.PI) step += Math.PI * 2
+            turned += step
+            lastAngle = angle
+            change = { type: 'rotate', delta: (turned * 180) / Math.PI }
+          }
+          const next = transformWhiteboardItems(origin, ids, change)
+          strokesRef.current = next
+          onPatch(node.id, { strokes: next })
+        }
+        const up = (upEvent) => {
+          if (upEvent.pointerId !== pointerId) return
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
+      }
+
+      const editTextAt = (event) => {
+        if (typingRef.current !== null) return
+        const canvas = canvasRef.current
+        if (canvas === null) return
+        const point = boardPoint(canvas, event)
+        if (point === null) return
+        const hit = whiteboardItemAt(strokesRef.current.filter((item) => item.brush === 'text'), point, 8 / Math.max(0.2, viewRef.current.k))
+        if (hit === undefined) return
+        event.preventDefault()
+        event.stopPropagation()
+        beginTextTyping(point, hit)
+      }
+
+      /** Step back the last mark. */
       const undoStroke = () => {
         if (strokesRef.current.length === 0) return
         const next = strokesRef.current.slice(0, -1)
@@ -4707,7 +5422,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         onPatch(node.id, { strokes: next })
       }
 
-      /** Save the drawing surface itself (840×600, white background) as a PNG. */
+      /** Save the current whiteboard view (white background) as a PNG. */
       const exportPng = () => {
         const canvas = canvasRef.current
         if (canvas === null) return
@@ -4720,6 +5435,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         anchor.remove()
       }
 
+      const chooseBrush = (value) => {
+        setTyping(null)
+        setSelection([])
+        onPatch(node.id, { brush: value })
+      }
+
       const shapeTools = [
         ['eraser', t('whiteboard.eraser')],
         ['rect', t('whiteboard.rect')],
@@ -4727,7 +5448,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         ['ellipse', t('whiteboard.ellipse')],
         ['arrow', t('whiteboard.arrow')],
         ['dashed', t('whiteboard.dashed')],
+        ['text', t('whiteboard.text')],
       ]
+
+      const selectedSet = new Set(selection)
+      const selectedBounds = whiteboardBoundsOfItems(strokes.filter((item) => selectedSet.has(item.id)))
+      const boxStyle = (box) => ({
+        left: `${String(((box.x * view.k + view.x) / WHITEBOARD_WIDTH) * 100)}%`,
+        top: `${String(((box.y * view.k + view.y) / WHITEBOARD_HEIGHT) * 100)}%`,
+        width: `${String(((box.w * view.k) / WHITEBOARD_WIDTH) * 100)}%`,
+        height: `${String(((box.h * view.k) / WHITEBOARD_HEIGHT) * 100)}%`,
+      })
 
       return h(
         'div',
@@ -4746,11 +5477,24 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             {
               type: 'button',
               className: 'icv-wb-brush',
+              'data-active': brush === 'select' ? 'true' : 'false',
+              'aria-pressed': brush === 'select',
+              'aria-label': t('whiteboard.select'),
+              title: t('whiteboard.select'),
+              onClick: () => chooseBrush('select'),
+            },
+            h(Icon, { name: 'pointer', size: 15 }),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'icv-wb-brush',
               'data-active': brush === 'solid' ? 'true' : 'false',
               'aria-pressed': brush === 'solid',
               'aria-label': t('whiteboard.solid'),
               title: t('whiteboard.solid'),
-              onClick: () => onPatch(node.id, { brush: 'solid' }),
+              onClick: () => chooseBrush('solid'),
             },
             h('span', { className: 'icv-wb-sample', style: { background: brushColor } }),
           ),
@@ -4763,7 +5507,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               'aria-pressed': brush === 'soft',
               'aria-label': t('whiteboard.soft'),
               title: t('whiteboard.soft'),
-              onClick: () => onPatch(node.id, { brush: 'soft' }),
+              onClick: () => chooseBrush('soft'),
             },
             h('span', {
               className: 'icv-wb-sample',
@@ -4781,7 +5525,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 'aria-pressed': brush === value,
                 'aria-label': label,
                 title: label,
-                onClick: () => onPatch(node.id, { brush: value }),
+                onClick: () => chooseBrush(value),
               },
               h(Icon, { name: value === 'rect' ? 'square' : value, size: 15 }),
             ),
@@ -4824,6 +5568,33 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               )
             : null,
         ),
+        typing === null
+          ? null
+          : h(
+              'div',
+              { className: 'icv-wb-typebar' },
+              h('input', {
+                ref: inputRef,
+                type: 'text',
+                className: 'icv-input icv-wb-typeinput',
+                value: typing.value,
+                placeholder: t('whiteboard.textPlaceholder'),
+                autoFocus: true,
+                onChange: (event) => setTyping((current) => (current === null ? current : { ...current, value: event.target.value })),
+                onKeyDown: (event) => {
+                  event.stopPropagation()
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    commitTyping()
+                  } else if (event.key === 'Escape') {
+                    event.preventDefault()
+                    setTyping(null)
+                  }
+                },
+              }),
+              h(Button, { primary: true, small: true, disabled: typing.value.trim() === '', onClick: commitTyping }, t('action.apply')),
+              h(Button, { ghost: true, small: true, onClick: () => setTyping(null) }, t('action.cancel')),
+            ),
         h(
           'div',
           { className: 'icv-wb-stage' },
@@ -4838,8 +5609,30 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             onPointerMove: moveStroke,
             onPointerUp: endStroke,
             onPointerCancel: endStroke,
+            onDoubleClick: editTextAt,
             onContextMenu: (event) => event.preventDefault(),
           }),
+          selectedBounds === null
+            ? null
+            : h(
+                'div',
+                { className: 'icv-wb-sel', style: boxStyle(selectedBounds) },
+                h('span', {
+                  className: 'icv-wb-handle icv-wb-handle-scale',
+                  title: t('whiteboard.scale'),
+                  'aria-label': t('whiteboard.scale'),
+                  onPointerDown: (event) => beginTransform(event, 'scale'),
+                }),
+                h('span', {
+                  className: 'icv-wb-handle icv-wb-handle-rotate',
+                  title: t('whiteboard.rotate'),
+                  'aria-label': t('whiteboard.rotate'),
+                  onPointerDown: (event) => beginTransform(event, 'rotate'),
+                }),
+              ),
+          marquee === null
+            ? null
+            : h('div', { className: 'icv-wb-marquee', style: boxStyle(marquee) }),
           h(
             'div',
             { className: 'icv-wb-side' },
@@ -4905,6 +5698,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const isText = isTextSource(node)
       const merging = node.kind === 'merge'
       const isWhiteboard = node.kind === 'whiteboard'
+      const isVideo = node.kind === 'video'
       const width = node.baseWidth ?? (isText ? TEXT_WIDTH : IMAGE_WIDTH)
       const busy = node.status === 'busy'
       /** An upscale of this picture is running somewhere else. */
@@ -4941,7 +5735,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [editingTitle, setEditingTitle] = useState(false)
       const defaultTitle = isText ? node.fileName || t(`menu.${node.kind}`)
         : isWhiteboard ? `${t('node.whiteboard')} ${props.ordinal}`
-          : `${t(isAsset ? 'node.asset' : 'node.image')} ${props.ordinal}`
+          : isVideo ? `${t('node.video')} ${props.ordinal}`
+            : `${t(isAsset ? 'node.asset' : 'node.image')} ${props.ordinal}`
       const titleText = [node.headTitle, node.title].find(name => typeof name === 'string' && name.trim()) || defaultTitle
 
       const beginTitleEdit = event => {
@@ -5029,7 +5824,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         {
           className: 'icv-node-head',
         },
-        h(Icon, { name: isText ? node.kind : isWhiteboard ? 'pen' : isAsset ? 'image' : 'sparkleImage', size: 13 }),
+        h(Icon, { name: isText ? node.kind : isWhiteboard ? 'pen' : isVideo ? 'video' : isAsset ? 'image' : 'sparkleImage', size: 13 }),
         editingTitle
           ? h('input', {
               className: 'icv-node-head-title', defaultValue: titleText, maxLength: 60,
@@ -5129,6 +5924,101 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             onPointerDown: (event) => props.onLinkStart(event, node),
           }),
           h('div', { className: 'icv-port icv-port-in', title: t('whiteboard.input') }),
+          h('div', { className: 'icv-resize', onPointerDown: (event) => props.onResize(event, node) }),
+        )
+      }
+
+      /* ----- video node ----- */
+
+      if (isVideo) {
+        return h(
+          'div',
+          {
+            ref: cardRef,
+            className: 'icv-node',
+            'data-node-id': node.id,
+            'data-kind': 'video',
+            'data-selected': selected ? 'true' : 'false',
+            tabIndex: 0,
+            role: 'group',
+            'aria-label': titleText,
+            style: { left: node.x, top: node.y, width },
+            onPointerDown: onCardDown,
+            onFocus: () => props.onSelect(node.id),
+            onKeyDown: (event) => props.onArrows(event, node),
+          },
+          head,
+          h(
+            'div',
+            { className: 'icv-node-body' },
+            h(
+              'div',
+              { className: 'icv-video-wrap', 'data-empty': hasImage ? 'false' : 'true' },
+              busy
+                ? h(
+                    'div',
+                    { className: 'icv-busy' },
+                    h('span', { className: 'icv-spin' }),
+                    h('span', null, t('status.generating')),
+                    h('span', { className: 'icv-busy-elapsed' }, `${String(elapsedSeconds)}s`),
+                  )
+                : hasImage
+                  ? h('video', {
+                      className: 'icv-video',
+                      src: assetUrl(node.assetId),
+                      controls: true,
+                      preload: 'metadata',
+                      draggable: false,
+                      style: { width: '100%', display: 'block' },
+                    })
+                  : h(
+                      'div',
+                      { className: 'icv-thumb-empty' },
+                      h(Icon, { name: 'video', size: 34 }),
+                      h('div', null, t('video.placeholder')),
+                    ),
+            ),
+            references.length > 0
+              ? h(
+                  'div',
+                  { className: 'icv-refs' },
+                  ...references.map((reference) =>
+                    h(
+                      'div',
+                      { key: reference.nodeId, className: 'icv-ref', title: reference.label },
+                      h('img', { src: assetUrl(reference.assetId), alt: '' }),
+                      h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'icv-ref-x',
+                          title: t('action.removeReference'),
+                          onClick: () => props.onDetachReference(reference.nodeId, node.id),
+                        },
+                        '×',
+                      ),
+                    ),
+                  ),
+                )
+              : null,
+            h(VideoEditor, {
+              node,
+              t,
+              graph: props.graph,
+              options: props.videoModelOptions,
+              onPatch: props.onPatch,
+              onGenerate: props.onGenerate,
+              busy,
+            }),
+            node.error ? h('div', { className: 'icv-node-error' }, node.error) : null,
+          ),
+          h('div', {
+            className: 'icv-port icv-port-out',
+            title: t('action.asReference'),
+            style: linkable ? undefined : { display: 'none' },
+            onPointerDown: (event) => props.onLinkStart(event, node),
+          }),
+          h('div', { className: 'icv-port icv-port-in', title: t('label.references') }),
           h('div', { className: 'icv-resize', onPointerDown: (event) => props.onResize(event, node) }),
         )
       }
@@ -5739,7 +6629,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           try {
             setSettings(await requestJson('/settings', { method: 'GET' }))
           } catch {
-            setSettings({ baseUrl: '', model: '', defaultSize: '', hasKey: false, keyMask: '', models: [] })
+            setSettings({ baseUrl: '', model: '', defaultSize: '', hasKey: false, keyMask: '', models: [], videoModels: [] })
           }
         })()
         return () => {
@@ -5955,6 +6845,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           if (event.target !== stage && event.target.closest?.('.icv-addmenu, .icv-refpop') !== null) return
           if (event.target !== stage && event.target.closest?.('.icv-wb-canvas[data-wb-active="true"]') !== null) return
           event.preventDefault()
+          // On a Mac trackpad a two-finger left/right swipe arrives as a
+          // horizontal wheel event. Treat it as panning, not zoom.
+          if (!event.ctrlKey && event.deltaMode === 0 && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+            setDoc((current) => ({ ...current, view: { ...current.view, x: current.view.x - event.deltaX } }))
+            if (settle !== null) clearTimeout(settle)
+            settle = setTimeout(() => {
+              settle = null
+              scheduleSave()
+            }, 500)
+            return
+          }
           const rect = stage.getBoundingClientRect()
           const px = event.clientX - rect.left
           const py = event.clientY - rect.top
@@ -6215,7 +7116,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         event.stopPropagation()
         event.preventDefault()
         if (event.button !== 0 || (!isTextSource(node) && node.kind !== 'whiteboard' && !node.assetId)) return
-        setLink({ from: node.id, x: node.x + (node.baseWidth ?? IMAGE_WIDTH), y: node.y + DOT_TOP })
+        const sourceHeight = sizesRef.current[node.id]?.height
+        setLink({
+          from: node.id,
+          x: node.x + (node.baseWidth ?? IMAGE_WIDTH),
+          y: node.y + (typeof sourceHeight === 'number' ? sourceHeight / 2 : DOT_TOP),
+        })
         const move = (moveEvent) => {
           const point = toWorld(moveEvent.clientX, moveEvent.clientY)
           setLink((current) => (current === null ? null : { ...current, x: point.x, y: point.y }))
@@ -6617,6 +7523,43 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const generate = useCallback(
         async (nodeId) => {
           const node = docRef.current.nodes.find((entry) => entry.id === nodeId)
+          if (node?.kind === 'video') {
+            const videoPrompt = imagePrompt(node, graph)
+            if (!videoPrompt) {
+              patchNode(nodeId, { status: 'error', error: t(videoPrompt === null ? 'text.invalid' : 'prompt.empty') })
+              return
+            }
+            const videoReferences = docRef.current.edges
+              .filter((edge) => edge.to === nodeId)
+              .map((edge) => nodesById.get(edge.from))
+              .filter((entry) => !isTextSource(entry) && entry?.kind !== 'video' && typeof entry?.assetId === 'string')
+              .map((entry) => entry.assetId)
+            patchNode(nodeId, { status: 'busy', error: '' })
+            try {
+              await requestJson(
+                '/jobs',
+                {
+                  method: 'POST',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    kind: 'video',
+                    nodeId,
+                    prompt: videoPrompt,
+                    model: node.model || DEFAULT_VIDEO_MODEL,
+                    resolution: node.resolution ?? '',
+                    aspect_ratio: node.ratio ?? '16:9',
+                    seconds: Number(node.seconds) || 5,
+                    references: videoReferences,
+                  }),
+                },
+                30_000,
+              )
+              void pollJobs()
+            } catch (caught) {
+              patchNode(nodeId, { status: 'error', error: `${t('error.generate')}：${errText(caught)}` })
+            }
+            return
+          }
           if (node?.kind !== 'image') return
           const prompt = imagePrompt(node, graph)
           if (!prompt) {
@@ -6626,7 +7569,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const references = docRef.current.edges
             .filter((edge) => edge.to === nodeId)
             .map((edge) => nodesById.get(edge.from))
-            .filter((entry) => !isTextSource(entry) && typeof entry?.assetId === 'string')
+            .filter((entry) => !isTextSource(entry) && entry?.kind !== 'video' && typeof entry?.assetId === 'string')
             .map((entry) => entry.assetId)
           const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
           const byPair = usesRatioPair(modelId)
@@ -6696,6 +7639,38 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           return node
         },
         [addNode, makeImageNode],
+      )
+
+      /** A blank video node: text/image-to-video with the 65535 video models. */
+      const makeVideoNode = useCallback(
+        (point) => {
+          const first = Array.isArray(settings?.videoModels) ? settings.videoModels[0] : undefined
+          return {
+            id: newId('vid'),
+            kind: 'video',
+            x: Math.round(point.x),
+            y: Math.round(point.y),
+            baseWidth: IMAGE_WIDTH,
+            prompt: '',
+            model: first?.value ?? DEFAULT_VIDEO_MODEL,
+            resolution: first?.resolutions?.[0] ?? '720p',
+            ratio: '16:9',
+            seconds: first?.defaultDuration ?? 5,
+            status: 'ready',
+            history: [],
+          }
+        },
+        [settings],
+      )
+
+      const addVideoNode = useCallback(
+        (point) => {
+          const node = makeVideoNode(point)
+          addNode(node)
+          setSelected(node.id)
+          return node
+        },
+        [addNode, makeVideoNode],
       )
 
       const addWhiteboardNode = useCallback(
@@ -7340,13 +8315,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           const target = nodesById.get(to)
           if (source === undefined || target === undefined) return ''
           const ax = source.x + (source.baseWidth ?? IMAGE_WIDTH)
-          const ay = source.y + DOT_TOP
+          const sourceSize = sizes[from]
+          const targetSize = sizes[to]
+          const ay = source.y + (typeof sourceSize?.height === 'number' ? sourceSize.height / 2 : DOT_TOP)
           const bx = target.x
-          const by = target.y + DOT_TOP
+          const by = target.y + (typeof targetSize?.height === 'number' ? targetSize.height / 2 : DOT_TOP)
           const curve = Math.max(46, Math.abs(bx - ax) * 0.45)
           return `M ${ax} ${ay} C ${ax + curve} ${ay}, ${bx - curve} ${by}, ${bx} ${by}`
         },
-        [nodesById],
+        [nodesById, sizes],
       )
 
       const linkPath = useMemo(() => {
@@ -7354,10 +8331,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         const source = nodesById.get(link.from)
         if (source === undefined) return ''
         const ax = source.x + (source.baseWidth ?? IMAGE_WIDTH)
-        const ay = source.y + DOT_TOP
+        const sourceSize = sizes[link.from]
+        const ay = source.y + (typeof sourceSize?.height === 'number' ? sourceSize.height / 2 : DOT_TOP)
         const curve = Math.max(46, Math.abs(link.x - ax) * 0.45)
         return `M ${ax} ${ay} C ${ax + curve} ${ay}, ${link.x - curve} ${link.y}, ${link.x} ${link.y}`
-      }, [link, nodesById])
+      }, [link, nodesById, sizes])
 
       const minimap = useMemo(() => {
         const nodes = doc.nodes
@@ -7651,8 +8629,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 graph,
                 selected: selectedIds.has(node.id),
                 maxReferences: 4,
-                candidates: node.kind === 'image' ? candidatesOf(node.id) : [],
-                references: node.kind === 'image' ? referencesOf(node.id) : [],
+                candidates: node.kind === 'image' || node.kind === 'video' ? candidatesOf(node.id) : [],
+                references: node.kind === 'image' || node.kind === 'video' ? referencesOf(node.id) : [],
                 registerSize,
                 onSelect: setSelected,
                 onMoveStart: beginMove,
@@ -7672,6 +8650,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onExpand: setExpandedNode,
                 onMaximizeWhiteboard: setWhiteboardMaximized,
                 modelOptions: settings?.models ?? [],
+                videoModelOptions: settings?.videoModels ?? [],
                 onOpenSettings: () => setSettingsOpen(true),
                 onImageMenu: openImageMenu,
                 onReference: attachReference,
@@ -7711,6 +8690,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   let created
                   if (kind === 'text' || kind === 'merge') created = addTextNode(point, kind)
                   else if (kind === 'image') created = addImageNode(point)
+                  else if (kind === 'video') created = addVideoNode(point)
                   else if (kind === 'whiteboard') created = addWhiteboardNode(point)
                   else if (kind === 'upload' || kind === 'file') {
                     pickFiles(point, kind === 'file')
@@ -7949,7 +8929,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
     }
 
     /* ------------------------------------------------------------------ *
-     * Sidebar icon
+     * Plugin icon: two tiny node dots and their connector form a squared G.
      * ------------------------------------------------------------------ */
 
     function PanelIcon({ size, active }) {
@@ -7962,15 +8942,34 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           viewBox: '0 0 24 24',
           fill: 'none',
           stroke: 'currentColor',
-          strokeWidth: 1.6,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
+          strokeWidth: 1.8,
+          strokeLinecap: 'butt',
+          strokeLinejoin: 'miter',
           'aria-hidden': true,
           style: { opacity: active ? 1 : 0.72 },
         },
-        h('rect', { x: 3, y: 5, width: 7, height: 6, rx: 1.6 }),
-        h('rect', { x: 14, y: 13, width: 7, height: 6, rx: 1.6 }),
-        h('path', { d: 'M10 8h3.5A1.5 1.5 0 0 1 15 9.5V13' }),
+        h('path', { d: 'M18.75 5.25H4v13.5h15.5v-6.5H13.25' }),
+        h('circle', { cx: 18.75, cy: 5.25, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+        h('circle', { cx: 13.25, cy: 12.25, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+      )
+    }
+
+    function HeaderCanvasButton({ label, onOpen }) {
+      return h(
+        React.Fragment,
+        null,
+        h('style', null, HEADER_BUTTON_CSS),
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'icv-header-btn',
+            'aria-label': label,
+            title: label,
+            onClick: onOpen,
+          },
+          h(PanelIcon, { size: 16, active: true }),
+        ),
       )
     }
 
@@ -8080,9 +9079,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
          * the whole plugin.
          */
         if (typeof ctx.inject === 'function') {
-          ctx.inject(['sidebarRightTabs'], (inner) => {
+          ctx.inject(['sidebarRightTabs', 'sidebarRight'], (inner) => {
             const tabs = inner.get('sidebarRightTabs')
-            if (tabs === undefined) return
+            const sidebarRight = inner.get('sidebarRight')
+            if (tabs === undefined || sidebarRight === undefined) return
             inner.effect(
               () =>
                 tabs.register({
@@ -8110,6 +9110,20 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   ),
                 ),
               'image-canvas: right tab body',
+            )
+            inner.effect(
+              () =>
+                inner.slots.inject('conversation.session.header.utilities', () =>
+                  inner.slots.register(
+                    { name: 'conversation.session.header.utilities', id: 'image-canvas', order: 10, locale: NS },
+                    () =>
+                      h(HeaderCanvasButton, {
+                        label: t('panel.title'),
+                        onOpen: () => sidebarRight.openTab(RIGHT_TAB_KIND),
+                      }),
+                  ),
+                ),
+              'image-canvas: header utility',
             )
           })
         }

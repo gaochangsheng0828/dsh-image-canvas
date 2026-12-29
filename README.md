@@ -1,4 +1,4 @@
-# Infinite canvas
+# GEasy简单画布
 
 An endless board for AI image work inside DeepSeek Harness. Cards hold prompts or
 images, lines between them carry reference images into a generation, and the
@@ -6,15 +6,15 @@ whole board is saved on your machine so it survives a restart.
 
 ## Where to find it
 
-After the bundle is enabled, an **Infinite canvas** icon appears in the sidebar's
+After the bundle is enabled, a **GEasy简单画布** icon appears in the sidebar's
 panel column (below the plugins and schedules icons). Selecting it opens the
-board in the main column. The right sidebar's start page also gains a **Simple
-canvas** guide card that opens the same board in that sidebar.
+board in the main column. The right sidebar's start page also gains a
+**GEasy简单画布** guide card that opens the same board in that sidebar.
 
 ## What it does
 
 - **Add nodes.** Double-click empty canvas to open the add menu: **Text**,
-  **Merge text**, **Image**, **Whiteboard**, **Text file** or **Upload**. The
+  **Merge text**, **Image**, **Video**, **Whiteboard**, **Text file** or **Upload**. The
   menu has a search box, so a long list stays navigable; Escape closes it.
 - **Two kinds of picture node.** An **Image** node is made for generation: it
   carries the prompt field, the snippet buttons, the model / ratio / resolution
@@ -34,18 +34,30 @@ canvas** guide card that opens the same board in that sidebar.
   Hovering 1K / 2K / 4K shows the exact pixel size for the current ratio. The
   small square at the right of the prompt opens the same editor expanded, for
   long prompts.
+- **Video nodes.** A video node generates from a prompt with the 65535 video
+  models (Seedance, Grok Imagine Video and others from the task-group
+  catalogue). Its model, resolution, ratio and duration pickers follow what
+  each model supports. Link one picture into it for first-frame mode, or
+  several for reference mode. The Host submits the task, polls it every two
+  seconds for up to fifteen minutes, stores the returned MP4/WebM and the card
+  plays it with standard video controls.
 - **Text nodes.** A text node holds prose — a character sheet or a style note.
   Dragging from its dot onto an image node appends that text to the prompt, so a
   note can feed a whole branch of the board.
 - **Whiteboard nodes.** Add a **Whiteboard** from the add menu and draw on it
   with a pointer. There are two round brushes — **Solid** and **Soft edge** — an
   **Eraser**, and shape tools (**Square**, **Triangle**, **Circle**, **Arrow**,
-  **Dashed line**). These controls are icon buttons (hover shows their name).
+  **Dashed line**), plus **Select** and **Text**. These controls are icon
+  buttons (hover shows their name). The board is unbounded: pan past the old
+  420×300 area and keep drawing in world coordinates. **Text** places labels
+  (Enter confirms, double-click edits). With **Select**, click a mark to move
+  it, sweep empty space to box-select, then drag the corner handle to scale or
+  the top handle to rotate the selection.
   A vertical brush-size slider (1–48) and a colour dot float over the canvas;
   the dot opens the palette. Each stroke keeps the brush, size and colour it
   was drawn with.
   **Undo** steps back the last stroke (repeat to walk further back), and
-  **Export PNG** saves the 840×600 drawing as a PNG named after the card.
+  **Export PNG** saves the current whiteboard view as a PNG named after the card.
   **Maximize canvas** opens the same whiteboard in a large dialog. The card has
   an output pin and an input pin, so it can be linked out and in like the other
   cards; its strokes are stored in the board document. With the whiteboard
@@ -58,6 +70,8 @@ canvas** guide card that opens the same board in that sidebar.
   link it. On an image node that image becomes one of its references. A
   node accepts several; each shows as a thumbnail above the prompt, and the small
   **×** removes it.
+  Pins sit at the vertical centre of every card, and connecting lines start and
+  end there.
 - **Upload.** Use the add menu, drop image files onto the canvas, or paste with
   Ctrl+V. Files are stored by their SHA-256 content
   address, so the same picture is kept once.
@@ -102,7 +116,9 @@ canvas** guide card that opens the same board in that sidebar.
   it up and dragging moves it; clicking the picked mark again lets go, and
   pressing the active tool again leaves edit mode. Double-click a label to
   change its words, clear its text to delete it, or press Delete while it is
-  picked. A box is picked by its outline, not by its hollow middle.
+  picked. A text label also has corner **scale** and top **rotate** handles; its
+  exported PNG uses the same scaled and rotated geometry. A box is picked by
+  its outline, not by its hollow middle.
   **Done** bakes the picture and its marks into a new PNG at the picture's own
   resolution and **adds it to the board as its own card**, linked back to the
   one it came from; the source keeps its pixels and its history.
@@ -148,6 +164,7 @@ canvas** guide card that opens the same board in that sidebar.
   zooms anywhere on the canvas (centred on the pointer), **Show all**
   frames the whole board, and the minimap jumps to a place on the board. A
   focused node moves with the arrow keys (Shift for ten pixels at a time).
+  On a Mac, a two-finger left/right swipe on the trackpad pans the canvas.
   Panning keeps the selection: moving the view is not a deselect.
 
 ## The provider
@@ -218,7 +235,8 @@ Host as soon as it loads, whether or not any card says busy.
 - Assets no longer used by any node are deleted from disk a day after they stop
   being referenced. A board that arrives with no cards never triggers that sweep,
   so an empty or half-loaded page cannot wipe the asset store.
-- Video generation is not part of this plugin.
+- Video generation is tied to 65535's task API; the video model list comes from
+  that provider's catalogue and a video task may run for up to fifteen minutes.
 
 ## Data
 
