@@ -6,10 +6,12 @@ whole board is saved on your machine so it survives a restart.
 
 ## Where to find it
 
-After the bundle is enabled, a **GEasy简单画布** icon appears in the sidebar's
+After the bundle is enabled, a square **GEasy简单画布** logo icon appears in the sidebar's
 panel column (below the plugins and schedules icons). Selecting it opens the
 board in the main column. The right sidebar's start page also gains a
-**GEasy简单画布** guide card that opens the same board in that sidebar.
+**GEasy简单画布** guide card that opens the same board in that sidebar. The
+icon button beside DSH's session-header utilities opens or focuses the same
+right-sidebar panel directly.
 
 ## What it does
 
@@ -19,8 +21,8 @@ board in the main column. The right sidebar's start page also gains a
 - **Two kinds of picture node.** An **Image** node is made for generation: it
   carries the prompt field, the snippet buttons, the model / ratio / resolution
   pickers and **Generate**. A **Material** node is what an upload, a dropped file
-  or a paste creates: it shows the picture, its pixel size, and only preview,
-  crop and "use as reference" — no prompt field, because there is nothing to
+  or a paste creates: it shows the picture, its pixel size, crop and upscale —
+  no prompt field, because there is nothing to
   generate from a file you already have. Dragging material onto an image node
   makes it a reference there.
 - **Image nodes.** Each image node shows its picture — or a placeholder before
@@ -75,9 +77,15 @@ board in the main column. The right sidebar's start page also gains a
 - **Upload.** Use the add menu, drop image files onto the canvas, or paste with
   Ctrl+V. Files are stored by their SHA-256 content
   address, so the same picture is kept once.
-- **Preview.** Click the zoom icon on the picture (or press the preview button) to
-  open it full size with download, crop, annotate and "use as reference"
-  actions. Right-click inside the enlarged view for a **Download** menu.
+- **Preview.** Click the zoom icon on the picture to open a floating preview
+  with download, crop, annotate and copy actions. Drag its header to move it,
+  drag any edge or corner to resize it, or
+  maximize it; several previews may stay open at once. With two open, **dual
+  compare** lays them side by side filling the canvas area, with close controls
+  and a prominent **Exit split compare** button to return them to floating
+  windows. A vertical slider zooms;
+  scrolling and double-click-reset still work. Right-click inside a preview to
+  download or copy the picture.
 - **Double-click a node** to zoom the canvas to that node and centre it.
 - **Crop.** The crop dialog draws a drag-and-resize rectangle over the image with
   optional ratio presets (1:1, 4:3, 16:9, 9:16 and others). Applying it replaces
@@ -108,10 +116,11 @@ board in the main column. The right sidebar's start page also gains a
   including the case where the request fails the instant it is sent.
 - **Annotate.** The preview's **Annotate** button opens a drawing layer over the
   picture: pen, arrow, box, **text** and an eraser that removes a whole mark,
-  plus six colours, a thickness slider, undo and clear. Clicking the picture
-  with the text tool drops a label — type, press Enter. Everything you draw is
-  a live operation until you press **Done**, so undo and clear always act on
-  what you see.
+  plus six colours, a thickness slider, undo, clear and Ctrl+Z (⌘Z on Mac).
+  With a stroke selected the slider (2–48) and mouse wheel change that mark's
+  width. Clicking the picture with the text tool drops a label — type, press
+  Enter. Everything you draw is a live operation until you press **Done**, so
+  undo and clear always act on what you see.
   **Editing marks:** with a tool armed, clicking a mark of that same kind picks
   it up and dragging moves it; clicking the picked mark again lets go, and
   pressing the active tool again leaves edit mode. Double-click a label to
@@ -126,26 +135,25 @@ board in the main column. The right sidebar's start page also gains a
   words; click it, type, then press Enter or Tab (Esc puts it back). The picture
   still spans the full width of the card. Renaming writes the card's `title`;
   clearing it falls back to the default name on the next redraw.
-- **Refresh.** **Refresh** sits next to **Show all**. It flushes anything unsaved
-  first, then pulls the board from the Host and swaps in the cards and lines —
+- **Refresh.** The refresh icon in the top bar flushes anything unsaved first,
+  then pulls the board from the Host and swaps in the cards and lines —
   **the view stays put**: no jump, no lost selection, no closed dialog reopened.
   It also asks the Host for finished jobs once, which is the handiest fix when a
   long generation finished but the page never reacted. Ids that no longer exist
   drop out of the selection, and the notice bar says "Refreshed".
-- **Export and import.** Every change is saved automatically about half a second
-  after you stop editing. **Export** downloads the board as a JSON document with
-  every picture embedded, and **Import** restores those pictures and puts the
-  board back on the canvas.
+- **Export and import.** Every change is saved to the Host automatically about
+  half a second after you stop editing. The arrow menu in the top bar offers
+  **Export** (JSON with every picture embedded) and **Import** (restores those
+  pictures and puts the board back on the canvas).
 - **Select.** Drag on empty canvas to sweep a selection box; every card it
   touches is picked up, and dragging any of them moves the whole group. Ctrl or
   Shift click toggles one card in or out. Delete removes the picked set — a
   single card still asks first, a sweep does not. A click on empty space clears
   the selection, and Escape drops it too.
-- **Move a card.** Drag from almost anywhere on a card — the title bar, padding,
-  a displayed picture, or a text area after a short drag — to move it. Only
-  real controls (buttons, selects and inputs, including the zoom and expand
-  buttons) handle their own clicks; a plain click in a text area still places
-  the caret.
+- **Move a card.** Drag from the title bar, padding, a displayed picture or any
+  non-editable area. Buttons, selects, inputs and textareas handle their own
+  pointer and arrow keys, so selecting text or moving the caret never drags
+  the node.
 - **Arrange and group.** Select at least two cards and press Ctrl+G (⌘G on Mac)
   to space them evenly inside a frame. Click the group name to edit it, then
   press Enter to save or Escape to cancel. Drag the header to move all members.
@@ -166,6 +174,34 @@ board in the main column. The right sidebar's start page also gains a
   focused node moves with the arrow keys (Shift for ten pixels at a time).
   On a Mac, a two-finger left/right swipe on the trackpad pans the canvas.
   Panning keeps the selection: moving the view is not a deselect.
+
+## 2026-12-31 feature update
+
+- **Multiple canvases.** Use the tabs in the top bar to create, switch, close,
+  drag-reorder and double-click-rename canvases. Each canvas has its own board.
+- **Saving.** Choose an image output directory in Settings to mirror new images
+  and videos there and autosave the default canvas as a JSON file. Each other
+  canvas can be saved to its own JSON file; click **Saved / Unsaved** in the top
+  bar to save immediately. The Host copy remains the in-app working store.
+- **Generation defaults.** New image nodes remember the last used model and
+  start at Auto ratio; Settings includes a default generation quality (1K/2K/4K,
+  default 2K). Choosing Nano Banana 3 preloads 4K, high thinking strength and an
+  opaque background. Image details can be collapsed to just the picture.
+- **Video modes and prices.** Seedance video nodes support text-to-video,
+  first-frame, first+last-frame and multi-reference modes (including a video
+  reference). The Generate button shows an estimated price. The eye in Settings
+  shows or hides model prices.
+- **Groups.** Groups can be colour-coded and expose a pin that links all their
+  images (up to 10) and one video to another node. With multiple nodes selected,
+  right-clicking any selected node opens the menu with **Group** available.
+- **VIP and Seedream 5.5.** The gold VIP button uses the same VIP password as
+  the web edition. Once unlocked, the built-in `seedream-5.5` image model uses
+  the local aggregation gateway (`http://127.0.0.1:8787`) without needing a
+  separate API key in Settings. VIP unlock also persists on this Host.
+- **Top bar.** The PSD square logo replaces the title; tabs, icons, tips, save
+  status and version/update menu follow the web edition. An incoming connection
+  shows the gold flowing highlight only while its target node is generating.
+  The top-bar gear still opens Settings.
 
 ## The provider
 

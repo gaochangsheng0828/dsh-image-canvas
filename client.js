@@ -1,4 +1,648 @@
-window.__ModuleLoader__.load({
+/* Local-directory helpers, used only for the optional user-chosen output folder.
+ * The board document, assets and settings stay in the DSH Host data directory.
+ * Adapted from the web edition's db.js/files.js; keep GeasyDB/GeasyFiles attached
+ * to the renderer window before the canvas module evaluates. */
+/*
+ * IndexedDB for the standalone canvas.
+ *
+ * The DSH build kept the board document and the image files on the Host's
+ * disk.  A static page has no Host, so both live here instead:
+ *
+ *   kv      small values: the board document, provider settings, the API key,
+ *           onboarding state, and the remembered local-directory handle.
+ *   assets  one record per picture: { id, blob, mime, width, height, size, at }.
+ *   jobs    generation jobs, so an accidental refresh can report them as
+ *           interrupted instead of leaving a card spinning forever.
+ */
+;(function () {
+  'use strict'
+
+  const NAME = 'geasy-canvas-web'
+  const VERSION = 1
+  let opening = null
+
+  function open() {
+    if (opening !== null) return opening
+    opening = new Promise((resolve, reject) => {
+      if (!('indexedDB' in window)) {
+        reject(new Error('这个浏览器不支持 IndexedDB，无法在本地保存画板。'))
+        return
+      }
+      const request = indexedDB.open(NAME, VERSION)
+      request.onupgradeneeded = () => {
+        const database = request.result
+        if (!database.objectStoreNames.contains('kv')) database.createObjectStore('kv')
+        if (!database.objectStoreNames.contains('assets')) database.createObjectStore('assets', { keyPath: 'id' })
+        if (!database.objectStoreNames.contains('jobs')) database.createObjectStore('jobs', { keyPath: 'id' })
+      }
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => {
+        opening = null
+        reject(request.error ?? new Error('无法打开本地画板数据库。'))
+      }
+      request.onblocked = () => {
+        // Another tab is on an older version; the caller will see no success
+        // and the page's error state will explain it.
+      }
+    })
+    return opening
+  }
+
+  function result(request) {
+    return new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error ?? new Error('IndexedDB 请求失败。'))
+    })
+  }
+
+  function completed(transaction) {
+    return new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => reject(transaction.error ?? new Error('IndexedDB 事务失败。'))
+      transaction.onabort = () => reject(transaction.error ?? new Error('IndexedDB 事务被中止（可能是浏览器存储空间不足）。'))
+    })
+  }
+
+  async function kvGet(key) {
+    const database = await open()
+    return result(database.transaction('kv').objectStore('kv').get(key))
+  }
+
+  async function kvSet(key, value) {
+    const database = await open()
+    const transaction = database.transaction('kv', 'readwrite')
+    transaction.objectStore('kv').put(value, key)
+    await completed(transaction)
+  }
+
+  async function kvDelete(key) {
+    const database = await open()
+    const transaction = database.transaction('kv', 'readwrite')
+    transaction.objectStore('kv').delete(key)
+    await completed(transaction)
+  }
+
+  async function assetGet(id) {
+    const database = await open()
+    return result(database.transaction('assets').objectStore('assets').get(id))
+  }
+
+  async function assetPut(record) {
+    const database = await open()
+    const transaction = database.transaction('assets', 'readwrite')
+    transaction.objectStore('assets').put(record)
+    await completed(transaction)
+  }
+
+  async function assetDelete(ids) {
+    const database = await open()
+    const transaction = database.transaction('assets', 'readwrite')
+    const store = transaction.objectStore('assets')
+    for (const id of ids) store.delete(id)
+    await completed(transaction)
+  }
+
+  async function assetAll() {
+    const database = await open()
+    const rows = await result(database.transaction('assets').objectStore('assets').getAll())
+    return rows.sort((a, b) => (b.at ?? 0) - (a.at ?? 0))
+  }
+
+  async function jobPut(job) {
+    const database = await open()
+    const transaction = database.transaction('jobs', 'readwrite')
+    transaction.objectStore('jobs').put(job)
+    await completed(transaction)
+  }
+
+  async function jobDelete(ids) {
+    const database = await open()
+    const transaction = database.transaction('jobs', 'readwrite')
+    const store = transaction.objectStore('jobs')
+    for (const id of ids) store.delete(id)
+    await completed(transaction)
+  }
+
+  async function jobAll() {
+    const database = await open()
+    return result(database.transaction('jobs').objectStore('jobs').getAll())
+  }
+
+  /** Ask the browser not to evict this origin's data under storage pressure. */
+  async function requestPersistence() {
+    try {
+      if (navigator.storage?.persist) return await navigator.storage.persist()
+    } catch {
+      // The canvas still works without it; the export remains the durable backup.
+    }
+    return false
+  }
+
+  window.GeasyDB = {
+    name: NAME,
+    open,
+    kvGet,
+    kvSet,
+    kvDelete,
+    assetGet,
+    assetPut,
+    assetDelete,
+    assetAll,
+    jobPut,
+    jobDelete,
+    jobAll,
+    requestPersistence,
+  }
+})()
+
+/*
+ * Local image directory.
+ *
+ * Browsers cannot write to arbitrary folders by themselves.  The File System
+ * Access API (Chromium: Chrome / Edge) lets the user grant one directory; the
+ * handle is remembered in IndexedDB and reused after a reload.  When the
+ * browser has no such API, the app still works: downloads fall back to the
+ * browser's normal download folder.
+ *
+ * Two entry points:
+ *   saveBlob(name, blob, { interactive })  — explicit "save image" actions.
+ *   mirrorAsset(name, blob)                — a quiet copy of every new image
+ *                                             when the grant is already active.
+ */
+;(function () {
+  'use strict'
+
+
+  const DB = window.GeasyDB
+  const HANDLE_KEY = 'directoryHandle'
+  const CANVAS_HANDLES_KEY = 'canvasFileHandles'
+  const state = {
+    supported: typeof window.showDirectoryPicker === 'function',
+    handle: null,
+    name: '',
+    permission: 'none',
+  }
+  const listeners = new Set()
+  const canvasHandles = new Map()
+  const canvasPermissions = new Map()
+  const canvasListeners = new Map()
+
+  function snapshot() {
+    return {
+      supported: state.supported,
+      name: state.name,
+      permission: state.permission,
+      selected: state.handle !== null,
+    }
+  }
+
+  function emit() {
+    const value = snapshot()
+    for (const listener of listeners) {
+      try {
+        listener(value)
+      } catch {
+        // A broken listener must not block the directory operation itself.
+      }
+    }
+  }
+
+  function subscribe(listener) {
+    listeners.add(listener)
+    try {
+      listener(snapshot())
+    } catch {
+      // ignore
+    }
+    return () => listeners.delete(listener)
+  }
+
+  function canvasSnapshot(canvasId) {
+    const handle = canvasHandles.get(canvasId)
+    return {
+      selected: handle !== undefined,
+      name: typeof handle?.name === 'string' ? handle.name : '',
+      permission: handle === undefined ? 'none' : (canvasPermissions.get(canvasId) ?? 'prompt'),
+    }
+  }
+
+  function emitCanvas(canvasId) {
+    const listenersForCanvas = canvasListeners.get(canvasId)
+    if (listenersForCanvas === undefined) return
+    const value = canvasSnapshot(canvasId)
+    for (const listener of listenersForCanvas) {
+      try {
+        listener(value)
+      } catch {
+        // A broken listener must not block the file write itself.
+      }
+    }
+  }
+
+  function subscribeCanvas(canvasId, listener) {
+    let listenersForCanvas = canvasListeners.get(canvasId)
+    if (listenersForCanvas === undefined) {
+      listenersForCanvas = new Set()
+      canvasListeners.set(canvasId, listenersForCanvas)
+    }
+    listenersForCanvas.add(listener)
+    try {
+      listener(canvasSnapshot(canvasId))
+    } catch {
+      // ignore
+    }
+    return () => {
+      listenersForCanvas.delete(listener)
+      if (listenersForCanvas.size === 0) canvasListeners.delete(canvasId)
+    }
+  }
+
+  async function queryFile(handle) {
+    try {
+      if (typeof handle?.queryPermission === 'function') {
+        return await handle.queryPermission({ mode: 'readwrite' })
+      }
+    } catch {
+      // A handle that cannot be queried needs a user-authorized save.
+    }
+    return 'prompt'
+  }
+
+  async function query(handle) {
+    try {
+      if (typeof handle.queryPermission === 'function') {
+        return await handle.queryPermission({ mode: 'readwrite' })
+      }
+    } catch {
+      // Fall through: without a permission query an old handle cannot be used
+      // silently, only after a fresh pick.
+    }
+    return 'prompt'
+  }
+
+  async function init() {
+    let stored
+    try {
+      stored = await DB.kvGet(HANDLE_KEY)
+    } catch {
+      stored = undefined
+    }
+    if (stored && typeof stored === 'object' && typeof stored.name === 'string') {
+      state.handle = stored
+      state.name = stored.name
+      state.permission = await query(stored)
+    }
+    let storedFiles
+    try {
+      storedFiles = await DB.kvGet(CANVAS_HANDLES_KEY)
+    } catch {
+      storedFiles = undefined
+    }
+    if (storedFiles !== null && typeof storedFiles === 'object' && !Array.isArray(storedFiles)) {
+      for (const [canvasId, handle] of Object.entries(storedFiles)) {
+        if (typeof canvasId !== 'string' || handle === null || typeof handle !== 'object') continue
+        canvasHandles.set(canvasId, handle)
+        canvasPermissions.set(canvasId, await queryFile(handle))
+      }
+    }
+    emit()
+    return snapshot()
+  }
+
+  async function persist(handle) {
+    try {
+      await DB.kvSet(HANDLE_KEY, handle)
+    } catch (error) {
+      // A handle could not be cloned (older browser); the selection still works
+      // for this tab, it just will not survive a reload.
+      console.warn('[Geasy canvas] 无法记住本地保存目录：', error)
+    }
+  }
+
+  async function persistCanvasHandles() {
+    try {
+      await DB.kvSet(CANVAS_HANDLES_KEY, Object.fromEntries(canvasHandles))
+    } catch (error) {
+      // A handle could not be cloned (older browser); this tab can still write
+      // until it closes, but the location will not survive a reload.
+      console.warn('[Geasy canvas] 无法记住画布保存位置：', error)
+    }
+  }
+
+  async function remember(handle) {
+    state.handle = handle
+    state.name = typeof handle?.name === 'string' ? handle.name : '已选目录'
+    state.permission = await query(handle)
+    if (state.permission !== 'granted' && typeof handle.requestPermission === 'function') {
+      try {
+        state.permission = await handle.requestPermission({ mode: 'readwrite' })
+      } catch {
+        // The caller sees the permission state and can ask again from a click.
+      }
+    }
+    await persist(handle)
+    emit()
+    return snapshot()
+  }
+
+  async function pickDirectory() {
+    if (!state.supported) {
+      throw new Error('当前浏览器不支持选择本地目录。')
+    }
+    const handle = await window.showDirectoryPicker({
+      id: 'geasy-canvas-images',
+      mode: 'readwrite',
+      startIn: 'pictures',
+    })
+    return await remember(handle)
+  }
+
+  async function grantPermission() {
+    if (state.handle === null) return 'none'
+    let permission = await query(state.handle)
+    if (permission !== 'granted' && typeof state.handle.requestPermission === 'function') {
+      try {
+        permission = await state.handle.requestPermission({ mode: 'readwrite' })
+      } catch {
+        permission = 'prompt'
+      }
+    }
+    state.permission = permission
+    emit()
+    return permission
+  }
+
+  async function clearDirectory() {
+    state.handle = null
+    state.name = ''
+    state.permission = 'none'
+    try {
+      await DB.kvDelete(HANDLE_KEY)
+    } catch {
+      // The in-memory state is gone either way; the next init re-reads.
+    }
+    emit()
+  }
+
+  async function revealDirectory() {
+    if (state.handle === null) throw new Error('尚未选择图片保存目录。')
+    if (typeof window.showDirectoryPicker !== 'function') throw new Error('当前浏览器不支持打开本地目录。')
+    try {
+      await window.showDirectoryPicker({ id: 'geasy-canvas-images', mode: 'read', startIn: state.handle })
+      return true
+    } catch (error) {
+      if (error?.name === 'AbortError') return false
+      throw error
+    }
+  }
+
+  function safeName(name) {
+    const fallback = 'image.png'
+    let text = typeof name === 'string' && name.trim() !== '' ? name.trim() : fallback
+    const dot = text.lastIndexOf('.')
+    const stem = dot > 0 ? text.slice(0, dot) : text
+    const ext = dot > 0 ? text.slice(dot) : ''
+    const safeStem = stem
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/gu, '_')
+      .replace(/^\.+/u, '_')
+      .replace(/[. ]+$/u, '')
+      .slice(0, 120) || 'image'
+    const safeExt = ext.replace(/[\\/:*?"<>|\u0000-\u001f]/gu, '').slice(0, 16)
+    return safeStem + (safeExt || (dot > 0 ? '' : '.png'))
+  }
+
+  async function write(handle, fileName, blob) {
+    const name = safeName(fileName)
+    const file = await handle.getFileHandle(name, { create: true })
+    const writable = await file.createWritable()
+    try {
+      await writable.write(blob)
+    } finally {
+      await writable.close()
+    }
+    return name
+  }
+
+  function browserDownload(fileName, blob) {
+    const url = URL.createObjectURL(blob)
+    const anchor = document.createElement('a')
+    anchor.href = url
+    anchor.download = safeName(fileName)
+    anchor.style.display = 'none'
+    document.body.appendChild(anchor)
+    anchor.click()
+    anchor.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 30_000)
+    return anchor.download
+  }
+
+  /**
+   * Save a blob.  With a granted directory the file lands there; otherwise
+   * an explicit save falls back to the browser's download behaviour.
+   */
+  async function saveBlob(fileName, blob, options = {}) {
+    const interactive = options.interactive === true
+    const name = safeName(fileName)
+    if (state.handle !== null) {
+      let permission = await query(state.handle)
+      if (permission !== 'granted' && interactive && typeof state.handle.requestPermission === 'function') {
+        try {
+          permission = await state.handle.requestPermission({ mode: 'readwrite' })
+        } catch {
+          permission = 'prompt'
+        }
+      }
+      state.permission = permission
+      emit()
+      if (permission === 'granted') {
+        try {
+          const written = await write(state.handle, name, blob)
+          return { mode: 'dir', name: written }
+        } catch (error) {
+          if (!interactive) throw error
+          // The directory may have been removed; tell the user rather than
+          // quietly putting a file somewhere they did not choose.
+          throw new Error(`无法写入「${state.name}」：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      if (!interactive) return { mode: 'none', name }
+    }
+    if (!interactive) return { mode: 'none', name }
+    const downloaded = browserDownload(name, blob)
+    return { mode: 'download', name: downloaded }
+  }
+
+  /**
+   * Copy a newly stored image into the selected folder, when the permission
+   * is already there.  Never opens a permission prompt or triggers a browser
+   * download — those would happen on an ordinary generation/edit action.
+   */
+  async function mirrorAsset(fileName, blob) {
+    if (state.handle === null) return { mode: 'none' }
+    let permission = await query(state.handle)
+    state.permission = permission
+    emit()
+    if (permission !== 'granted') return { mode: 'none' }
+    try {
+      const name = await write(state.handle, fileName, blob)
+      return { mode: 'dir', name }
+    } catch (error) {
+      console.warn('[Geasy canvas] 自动保存图片到本地目录失败：', error)
+      return { mode: 'error', error: String(error?.message ?? error) }
+    }
+  }
+
+  /**
+   * Write the canvas autosave into the chosen image folder.
+   *
+   * Autosave never prompts for a permission: without an already granted
+   * directory it reports `no-directory` / `no-permission` so the panel can
+   * show "未保存" instead of pretending the document reached the folder.
+   */
+  async function saveDocument(fileName, text) {
+    if (state.handle === null) {
+      const error = new Error('尚未选择图片保存目录。')
+      error.code = 'no-directory'
+      throw error
+    }
+    const permission = await query(state.handle)
+    const changed = state.permission !== permission
+    state.permission = permission
+    if (changed) emit()
+    if (permission !== 'granted') {
+      const error = new Error('图片保存目录没有写入权限。')
+      error.code = 'no-permission'
+      throw error
+    }
+    const name = await write(state.handle, fileName, new Blob([String(text)], { type: 'application/json' }))
+    return { mode: 'dir', name }
+  }
+
+  /**
+   * Choose (or re-authorize) the save file for one canvas.
+   *
+   * Only this interactive path opens the browser save dialog. Subsequent
+   * automatic saves reuse the remembered handle without prompting.
+   */
+  async function authorizeCanvasFile(canvasId, suggestedName) {
+    if (typeof canvasId !== 'string' || canvasId === '') throw new Error('画布不存在。')
+    let handle = canvasHandles.get(canvasId)
+    if (handle === undefined) {
+      if (typeof window.showSaveFilePicker !== 'function') throw new Error('当前浏览器不支持选择画布保存位置。')
+      handle = await window.showSaveFilePicker({
+        suggestedName: typeof suggestedName === 'string' && suggestedName.trim() !== '' ? suggestedName.trim() : '画布.json',
+        types: [{ description: 'GEasy 画布文件', accept: { 'application/json': ['.json'] } }],
+      })
+      canvasHandles.set(canvasId, handle)
+      await persistCanvasHandles()
+      canvasPermissions.set(canvasId, 'granted')
+      emitCanvas(canvasId)
+      return canvasSnapshot(canvasId)
+    }
+    let permission = await queryFile(handle)
+    if (permission !== 'granted' && typeof handle.requestPermission === 'function') {
+      try {
+        permission = await handle.requestPermission({ mode: 'readwrite' })
+      } catch {
+        permission = 'prompt'
+      }
+    }
+    const changed = canvasPermissions.get(canvasId) !== permission
+    canvasPermissions.set(canvasId, permission)
+    if (changed) emitCanvas(canvasId)
+    if (permission !== 'granted') {
+      const error = new Error('没有该画布保存位置的写入权限。')
+      error.code = 'no-permission'
+      throw error
+    }
+    return canvasSnapshot(canvasId)
+  }
+
+  /** Quietly write one canvas to its already chosen file. Never opens a dialog. */
+  async function saveCanvasDocument(canvasId, text) {
+    const handle = canvasHandles.get(canvasId)
+    if (handle === undefined) return { mode: 'none', reason: 'no-file' }
+    const permission = await queryFile(handle)
+    const changed = canvasPermissions.get(canvasId) !== permission
+    canvasPermissions.set(canvasId, permission)
+    if (changed) emitCanvas(canvasId)
+    if (permission !== 'granted') return { mode: 'none', reason: 'permission' }
+    try {
+      const writable = await handle.createWritable()
+      try {
+        await writable.write(new Blob([String(text)], { type: 'application/json' }))
+      } finally {
+        await writable.close()
+      }
+      return { mode: 'file', name: typeof handle.name === 'string' && handle.name !== '' ? handle.name : '画布.json' }
+    } catch (error) {
+      if (error?.name === 'NotAllowedError' || error?.name === 'SecurityError') {
+        canvasPermissions.set(canvasId, 'prompt')
+        emitCanvas(canvasId)
+        return { mode: 'none', reason: 'permission' }
+      }
+      return { mode: 'error', error: String(error?.message ?? error) }
+    }
+  }
+
+  /** Forget a closed canvas's save location; the user's file on disk is kept. */
+  async function forgetCanvasFile(canvasId) {
+    const existed = canvasHandles.delete(canvasId)
+    canvasPermissions.delete(canvasId)
+    if (existed) {
+      await persistCanvasHandles()
+      emitCanvas(canvasId)
+    }
+  }
+
+  /**
+   * Write every picture already stored in IndexedDB into the chosen folder.
+   * Files whose name already exists are left alone (the name is the content
+   * hash, so an existing file is the same picture). Returns how many new files
+   * were written; throws when there is no writable folder.
+   */
+  async function copyAllAssets() {
+    if (state.handle === null) throw new Error('尚未选择本地保存目录。')
+    if (state.permission !== 'granted') throw new Error('没有写入该目录的权限。')
+    const rows = await DB.assetAll()
+    let written = 0
+    for (const row of rows) {
+      if (!row?.blob || typeof row.id !== 'string') continue
+      try {
+        await state.handle.getFileHandle(row.id)
+        continue
+      } catch {
+        // not there yet — write it below
+      }
+      await write(state.handle, row.id, row.blob)
+      written += 1
+    }
+    return written
+  }
+
+  window.GeasyFiles = {
+    init,
+    subscribe,
+    state: snapshot,
+    pickDirectory,
+    revealDirectory,
+    grantPermission,
+    clearDirectory,
+    saveBlob,
+    mirrorAsset,
+    saveDocument,
+    canvasState: canvasSnapshot,
+    subscribeCanvas,
+    authorizeCanvasFile,
+    saveCanvasDocument,
+    forgetCanvasFile,
+    copyAllAssets,
+    safeName,
+    browserDownload,
+  }
+})()
+
+;window.__ModuleLoader__.load({
   id: 'dsh-image-canvas',
   factory(require) {
     const React = require('react')
@@ -18,6 +662,10 @@ window.__ModuleLoader__.load({
      * ------------------------------------------------------------------ */
 
     const NS = 'image-canvas'
+    // LOGO_SQUARE_BEGIN (extracted from updated PSD artboards: DSH插件logo 2 / DSH插件logo; lossless WebP 120x120 @5x for 24x24 CSS)
+    const LOGO_SQUARE_LIGHT = 'data:image/webp;base64,UklGRogEAABXRUJQVlA4THsEAAAvd8AdEHWGgrZtmJQ/7P0DICImgH8lZFERN7GdpGG53EiSZVspFu2bhYaOD3iBhDM4ud2333NAIqKnZ+acCDm3bRvbcy4+27bV2nal2K31H+zKSW3b6JxUTiqnM/a9d0+ApGnbC13qTnJsnzO27ZU9szvzE2zbWtu2rbXxC2yubb2r6fq6kuwGXc87qUT0fwL0F4pCD7BfrjHY0CBjR79Obh1JooSa01Mi5LjzNTIlImhkHUd5zjf+w9NXiqN7NSJ0Pg8VEg1s5IWHmmwMCdNPColWTgJoAsDhq85XtQQKGiStiOIZHSKfI9AGeDjUBaAdLQzqYd1iHl9cOA9YZb4E0v0gtJI9NoCDBtCVyoekiOMiBAQ47AKQi0LyAd3EcRvy30MvL3Xf1ZjgKiwPvszViL4HK/bC8vDLW9g7QixyeYLlEOambIr4jifMoFZvVN4S4pRxnqIcCOaGEN0Q50nKdCNxLcXtmSwkr4RoMt7TXC7FNQ4YzAPAuNIigS8mzKMsEpA+hBj28kSXQ5gDVmwhgJmAYov2IcUdiJuJnAhaUotYPnjNZFmJtIQWJQASZlIGlCilEE2Q4KmWaVIc6POay3Jeonc+/X+oUEhdP/j91n+iUDH0XabtNOwBlLTp0btXkmh/4q39og6IOijqEL/3Z7+/L0O+mHMIoGrqjR+k7c/QP//+TNNPpYNE+rz39PXCylnTMHVKxElRJ0QcPy7i2DG//Orzx4af+ptGNJCod50ejyyHvnjTjMQJBBo/oRW5gFDafvR66z+DcAU3aSygQui7TO8ZJHbRXKRxoPM5PLrRhUAxLHSaOgYS1hGo/H4tcLCPQjVNCJWVllE3SCvtproQVjpMVb9JOkA1LbWGWlpq9M+hobKQQBvaCWkhsL/3plA4CymMpuVIsxCLrLtfOyEtLuHYOJDoTo/rBWkcBzMANg4kxtHjroDyIsXsgGZtADYOFMaRW1yGGHNO/KCrdVgYBxJ979C7rdUtqipSWiNZR98Tdz4wEDyyJ9ymOL+5n99fFQSheeAB7jhu/dHjKT35/yV9/fLzSUZoIrBCnD2+kXPDIGEiIPQq8SlOC7ps3DkYAoaKVQAAw0IQKpGwUuz/cPTNJy/RPh/aD2hRueBkl5CUUCKJbybMpJxCWlKLB8bNRF5ISxJW7DWYCYBb2EvMNm4m8r6EFln8cM2jnFvog0KcKdw8VI2ErjDhmXhdE4oIXhR+FrjKRiFXsWKhcdNwIvua0MFj4+Yg8zgSuTFEq0HNoABcilsUYpP5P4NyCKObO4K7BuMDMDDRtymbLN4bjA7A3qjUvSGq+WAwNgBVSOj+EDW8h/wfWbmpUeiRIfK4D/FrVGu5t0KPDRHJTmiwRrQANDtToUejJYZ5Bo0TYSwl2TwLRKnHozAiipW8hTbArRpDLQFoByuJQjCtp4ZEPIu5BaDtwoHTq6BtwK29EIWe3SGJGpZzgjf8hUNUNsupQaRA6QU7WhIRFNPGJAtP72oiJKGi9apobGiYsVOv3RmxTx+Rrb9OAA=='
+    const LOGO_SQUARE_DARK = 'data:image/webp;base64,UklGRpQEAABXRUJQVlA4TIgEAAAvd8AdEHWGgrZtmIQ/7P0hiIgJ4LOTdcWIQ9LGd5qB4WiRbiRJluxolIQwUATQATTI0wrc/YLY/840jjqzqO3Jrgg5t20b23Pu2S8+27a/1vYXVTZb6z/YlZPattE5qZxUTufkee69ewIkW9tmSNLfGHNt8wqMtW3bWtu2dQkzO3tmZdu2jcyIyNXkqTyRsRv+f3+REf2fAH9DMegB1tsVIBIPMjP1Pj29JJ1KGne/Ti9nv0e3EqWN9RzjBd8J4O7tybEPbbWJaL8OA5RWNvESHmovWhXUi6J0cYoQBr+wuO79dddcnSxOfRS8AhMp4ShMFi6HWivJ6SYA87Qqmc9XiMfmgGeHr8y36kmozV6YlYNeSaP2U1qSuRRCfA67V7h0ij6h6uROCHLopk5MPVQgXIMEOXizQOoRIrIPEuTwzdyEyANAFkOCDNCcm4C7uijnBw4/gi4/GPQeIKchNkMUcFpwR2QAzgxSwoDgVsudkZR9A0g7xGWYFTcBtzgICcexct7ASCpfIX4cnekmdQFkAuIy0MopuCAiW3uNZLWbzAtU7gY7kpkWVTGSxMfgRlI5lxhtqSQMfiSdRaWoAmmH+Ay14ybggmGIG0ulrzE0Hob+H8poZetfzl8jOzKhwN4K3bsRBeD1hSMHD3m//IP37ou7J+6uuDuy7p+uvy7f5Af2wcDTZY3zydrNf7Z/W/Ymm7FB4cfcMlys9aSFS4uWLY+5Mu7qmGvWxly3/qff3Hd+2bgpuokFCveaUI1NL2AvLnRsAnagcbM6Tf4E6NDaP936NbIH5veNaB3gDeytMLQHhYE8D4FENu9D4Ri3jrzAQR34NBSco/GsoGnEcI/HdlptQidNpWNQThrA96Gd1IOe/iKpNz121Hi67KgNeduMd5DGBRoE5SAYVbf8O80O8shoCgIHif5ar9gpBElpltSBwlGqcS8KJAkRAJI6UFhL2XEg/KdzLAxcuwBI6sBjLfGMl0jwc+d8avbA6NSBwv76VHZY0ZWnz3P6JBtLBRm3iVIICl9WN6AkCzkvq/g+MukDBcjptWO6dclpJ6lExYrnVf9u0ggSIskjhcS8FQppBIjy/l+Og+jEqEE7oZFSiTIAGDgI7L2CkxL/D8fwePoaPeOh5wKVuoKDrdNWjKTzPfiRdPh+WmrJw2BHMvOxVInIvhCOZGVK5Bpzgh3JDHOuoZLPz+DH0VlT9EIgZ/HYccx2E+ANpsGR5HPLIspLPG4U0rwkivEmEVkU7DCyJHJLFPAEYscgOEF7Z6QLEuJH0CsfwT1GNkOCEZhzE+DdlXAPruNb4R5I3Sda5PMBrqNbcVZv8iiQBj7CdWwrZwt8PNLIB0hwZIYPNG4CfGakmAcQV0dVFR5Mgc+NxNgFQ4g7oloJu1rgs1Flgucw2Ik/lp4z4fmpqM/HAImzincwIZw4/DF0zZXkZBVxAcaXRklhCbcXTNLYtfvZSbK4/SFFga+uqDSygpO85R88xHMVK2hUAcY3rJRKlAq6mc6i3UcqahPFgPJdUSLxMDPb965O5u6TLn87AQ=='
+    // LOGO_SQUARE_END
     const API = '/image-canvas'
     /** This plugin's tab type in the right sidebar (one per implementation). */
     const RIGHT_TAB_ID = 'dsh-image-canvas'
@@ -26,11 +674,14 @@ window.__ModuleLoader__.load({
     let lastCanvasPanel = ''
     /** How many CanvasPanel instances are mounted right now. */
     let canvasPanelCount = 0
+    /** Canvases being closed must not receive a late flush after deletion. */
+    const closedCanvasIds = new Set()
+    const activeCanvasFlushes = new Map()
 
     const DICT = {
       zh: {
         'panel.title': 'GEasy简单画布',
-        'panel.guideDescription': '在右侧栏中打开GEasy简单画布',
+        'panel.guideDescription': '在右侧栏中打开 GEasy简单画布',
         'panel.hint': '左键框选 · 右键拖动画布 · 滚轮缩放 · Mac 双指左右滑=拖动画布 · 右键或双击空白处添加节点',
         'panel.selection': '已选 {n} 个节点 · {mod}+C 复制 · {mod}+V 粘贴',
         'panel.multi': '已选 {n} 个节点 · 右键空白处或按 {mod}+G 打组 · {mod}+C 复制 · {mod}+V 粘贴',
@@ -40,14 +691,35 @@ window.__ModuleLoader__.load({
         'group.rename': '点击修改组名',
         'group.move': '点击选中整组，拖动移动整组',
         'group.ungroup': '解除分组',
+        'group.link': '拖动引脚连接分组内的图片或视频',
+        'group.linked': '已引入 {n} 个素材',
+        'group.linkLimit': '最多引入 10 张图片和 1 个视频',
+        'group.linkInside': '不能连接到分组内的节点',
+        'group.noMedia': '分组内没有可引入的图片或视频',
+        'group.alreadyLinked': '这些素材已经连接到目标节点',
+        'group.color': '编组颜色',
+        'group.colorDefault': '默认',
         'panel.copied': '已复制 {n} 个节点 · {mod}+V 粘贴',
         'action.upload': '上传',
         'action.addNode': '添加节点',
         'action.fit': '显示全部',
         'action.refresh': '刷新',
         'action.save': '保存',
+        'canvas.new': '新建画布',
+        'canvas.tabs': '画布标签',
+        'canvas.saveNow': '保存当前画布',
+        'canvas.saveLocationFailed': '无法选择画布保存位置',
+        'canvas.loading': '正在加载画布列表…',
+        'canvas.loadFailed': '画布列表加载失败',
+        'canvas.close': '关闭画布',
+        'canvas.keepOne': '至少保留一个画布',
+        'canvas.closeFailed': '关闭画布失败',
+        'canvas.reorderFailed': '调整画布顺序失败',
+        'canvas.rename': '双击重命名画布',
+        'canvas.renameFailed': '重命名画布失败',
         'action.export': '导出',
         'action.import': '导入',
+        'action.importExport': '导入 / 导出',
         'action.settings': '设置',
         'action.preview': '预览',
         'action.zoomImage': '放大图片',
@@ -56,9 +728,21 @@ window.__ModuleLoader__.load({
         'action.delete': '删除',
         'action.close': '关闭',
         'action.cancel': '取消',
+        'vip.title': 'VIP 密码',
+        'vip.passwordLabel': 'VIP 密码',
+        'vip.placeholder': '请输入密码',
+        'vip.confirm': '确定',
+        'vip.required': '请充值 VIP',
+        'vip.wrong': '密码错误',
+        'vip.empty': '请输入密码',
+        'vip.unlocked': 'VIP 已解锁',
+        'vip.unlockHint': '点击解锁 VIP',
+        'vip.unlockedToast': '恭喜解锁尊贵的VIP。',
+        'vip.lockOpen': '已解锁',
+        'vip.lockClosed': '未解锁',
+        'vip.menuLabel': 'VIP 模型状态',
         'action.generate': '生成',
         'action.regenerate': '重新生成',
-        'action.asReference': '作为参考生图',
         'action.removeReference': '移除参考',
         'action.prev': '上一张',
         'action.next': '下一张',
@@ -68,10 +752,15 @@ window.__ModuleLoader__.load({
         'update.recheck': '重新检查',
         'update.checking': '检查中…',
         'update.later': '稍后',
+        'update.prompt': '有新版本，是否更新？',
+        'update.update': '更新',
+        'update.notNow': '不更新',
         'update.badge': '可更新到',
         'update.latest': '最新版',
         'update.source': '数据源',
         'update.checkHint': '点击检查新版本',
+        'update.latestNow': '当前已是最新版本',
+        'update.failed': '更新失败',
         'action.copy': '复制图片',
         'action.copyLink': '复制图片地址',
         'action.paste': '粘贴',
@@ -85,10 +774,16 @@ window.__ModuleLoader__.load({
         'status.saved': '已保存',
         'status.saving': '保存中…',
         'status.saveFailed': '保存失败',
+        'status.unsaved': '未保存',
+        'status.unsavedHint': '尚未选择保存位置，点击此处选择保存位置并保存',
         'status.generating': '生成中…',
         'status.refreshing': '刷新中…',
         'status.failed': '失败',
         'status.noKey': '未配置 API Key',
+        'status.zoomHint': '双击显示全部',
+        'status.savedHint': '点击立即保存',
+        'status.saveRetry': '保存失败，点击重试',
+        'status.noKeyHint': '点击打开设置填写 API Key',
         'prompt.placeholder': '描述你想要生成的画面，@ 引用素材',
         'prompt.empty': '提示词不能为空',
         'prompt.needText': '请先写提示词',
@@ -121,10 +816,12 @@ window.__ModuleLoader__.load({
         'node.textPlaceholder': '写点什么，例如某个角色的设定或画面风格',
         'node.image': '图片节点',
         'node.video': '视频节点',
-        'video.placeholder': '描述你想生成的视频…',
         'node.whiteboard': '白板',
+        'video.placeholder': '描述你想生成的视频…',
         'node.asset': '素材',
         'node.title': '标题',
+        'node.detailsShow': '展开提示词与参数',
+        'node.detailsHide': '收起提示词与参数',
         'node.titleHint': '双击节点名可改名',
         'node.insertFragment': '插入',
         'node.references': '@ 引用素材',
@@ -132,6 +829,7 @@ window.__ModuleLoader__.load({
         'ratio.auto': '自动',
         'label.resolution': '分辨率',
         'label.quality': '质量',
+        'label.generationQuality': '模型生成质量',
         'label.complexity': '复杂度',
   'option.default': '默认',
         'option.low': '低',
@@ -155,12 +853,12 @@ window.__ModuleLoader__.load({
         'whiteboard.ellipse': '圆形',
         'whiteboard.arrow': '箭头',
         'whiteboard.dashed': '虚线',
+        'whiteboard.maximize': '放大画布',
         'whiteboard.select': '框选',
         'whiteboard.text': '文字',
         'whiteboard.textPlaceholder': '输入文字，回车确认',
         'whiteboard.scale': '缩放',
         'whiteboard.rotate': '旋转',
-        'whiteboard.maximize': '放大画布',
         'label.background': '背景',
         'background.transparent': '透明',
         'background.opaque': '不透明',
@@ -178,14 +876,33 @@ window.__ModuleLoader__.load({
         'library.savedBatch': '已保存',
         'library.delete': '删除',
         'library.deleted': '已删除',
-        'library.deleteFailed': '删除失败',        'crash.title': '这块内容出错了',
+        'library.deleteFailed': '删除失败',
+        'library.openFolder': '打开图片保存文件夹',
+        'library.openFolderFailed': '打开文件夹失败',
+        'crash.title': '这块内容出错了',
         'crash.reset': '重试',
         'label.size': '尺寸',
-        'label.duration': '时长',
         'label.references': '参考图',
         'label.baseUrl': '接口地址',
         'label.apiKey': 'API Key',
         'label.defaultSize': '默认尺寸',
+        'label.duration': '时长',
+        'label.videoMode': '模式',
+        'videoMode.text': '文生视频',
+        'videoMode.first_frame': '首帧生视频',
+        'videoMode.first_last': '首尾帧',
+        'videoMode.reference': '多参生成',
+        'videoMode.textHint': '仅使用文字提示词生成',
+        'videoMode.firstFrameHint': '使用第 1 张已连图片作为首帧',
+        'videoMode.firstLastHint': '按连线顺序使用前 2 张图片：首帧、尾帧',
+        'videoMode.referenceHint': '使用已连图片和最多 1 个视频作为参考',
+        'videoMode.needOneImage': '首帧模式需要至少连接 1 张图片，且不能连接视频',
+        'videoMode.needTwoImages': '首尾帧模式需要按顺序连接至少 2 张图片，且不能连接视频',
+        'videoMode.needMedia': '多参生成需要先连接图片或视频',
+        'videoMode.tooManyImages': '参考图片最多 {n} 张',
+        'videoMode.oneVideo': '多参生成最多连接 1 个视频',
+        'videoMode.readingVideo': '正在读取参考视频时长…',
+        'videoMode.priceHint': '按 65535 当前分组价与视频 token 公式估算；最终以任务实际结算为准',
         'label.keyConfigured': '已配置',
         'label.keyMissing': '未配置',
         'empty.title': '开始你的第一张画布',
@@ -196,6 +913,15 @@ window.__ModuleLoader__.load({
         'preview.zoomIn': '放大',
         'preview.zoomOut': '缩小',
         'preview.reset': '复位',
+        'preview.zoom': '缩放',
+        'preview.zoomSliderHint': '向上放大 · 向下缩小',
+        'preview.compare': '图片对比',
+        'preview.maximize': '最大化预览',
+        'preview.restore': '还原预览',
+        'preview.resize': '拖动边缘或四角调整预览面板大小',
+        'preview.dual': '双栏对比',
+        'preview.exitDual': '退出双栏对比',
+        'preview.dualNeedsTwo': '打开两个预览窗口后可使用双栏对比',
       'theme.toDark': '切换到暗色',
         'annotate.title': '标注',
         'annotate.pen': '画笔',
@@ -204,14 +930,15 @@ window.__ModuleLoader__.load({
         'annotate.eraser': '橡皮擦',
         'annotate.text': '文字',
         'annotate.textPlaceholder': '输入文字，回车确认',
-        'annotate.scale': '缩放',
-        'annotate.rotate': '旋转',
         'annotate.moving': '移动中',
         'annotate.undo': '撤销',
         'annotate.clear': '清空',
         'annotate.size': '粗细',
+        'annotate.sizeWheel': '粗细（选中图形后可用滚轮调整）',
         'annotate.done': '完成',
         'annotate.hint': '在图上拖动即可标注，点对号生成新图（原图不变）',
+        'annotate.scale': '缩放',
+        'annotate.rotate': '旋转',
       'theme.toLight': '切换到亮色',
         'crop.size': '输出尺寸',
         'crop.apply': '应用裁切',
@@ -233,10 +960,14 @@ window.__ModuleLoader__.load({
         'upscale.noImage': '这张卡片还没有图片',
         'upscale.failed': '高清放大失败',
         'upscale.short': '高清',
-        'settings.title': '生图接口设置',
+        'settings.title': '设置',
         'settings.baseUrlHint': 'OpenAI 兼容接口的根地址，例如 https://sub-proxy-us.65535.space',
         'settings.modelHint': '可填列表里的模型名，也可直接输入自定义模型名；留空则使用默认模型',
         'settings.keyHint': '密钥只保存在本机，不会写进画布文件。',
+        'settings.showPrices': '显示模型价格',
+        'settings.hidePrices': '隐藏模型价格',
+        'settings.unlockBaseUrl': '解锁接口地址',
+        'settings.lockBaseUrl': '锁定接口地址',
         'settings.keyStripLabel': '生图密钥',
         'settings.saveKey': '保存',
         'settings.savingKey': '保存中',
@@ -248,6 +979,7 @@ window.__ModuleLoader__.load({
         'settings.saved': '设置已保存',
         'settings.save': '保存设置',
         'settings.clearKey': '清除密钥',
+        'settings.guide': '使用说明',
         'settings.modelsFromCatalog': '模型列表：来自 65535 目录（含价格）',
         'settings.modelsFromApi': '模型列表：已从当前 API 地址自动读取',
         'settings.modelsFallback': '模型列表：未能自动读取，显示内置备用列表',
@@ -256,6 +988,25 @@ window.__ModuleLoader__.load({
         'settings.keyFromCredentials': 'API Key：已从凭据库读取',
         'settings.keyFromFile': 'API Key：已从本机文件读取',
         'settings.keyNotRead': 'API Key：未读取到',
+        'settings.keyFromBrowser': 'API Key：只保存在此浏览器本地',
+        'settings.folderTitle': '图片保存目录',
+        'settings.folderHint': '生成、上传、裁切、标注产生的新图片会自动另存一份到这里；点「下载」也会直接写入。',
+        'settings.folderNoDir': '尚未选择目录 — 图片保存在浏览器里，下载走浏览器默认目录。',
+        'settings.folderGranted': '可写入',
+        'settings.folderPrompt': '需要重新授权',
+        'settings.folderUnsupported': '此浏览器不支持选择本地目录，请用 Chrome 或 Edge；下载仍走浏览器默认目录。',
+        'settings.folderChoose': '选择目录',
+        'settings.folderChange': '更换目录…',
+        'settings.folderGrant': '授权写入',
+        'settings.folderClear': '取消目录',
+        'settings.folderChooseFailed': '目录操作失败',
+        'settings.folderSync': '把已有图片写入此目录',
+        'settings.folderSyncing': '正在写入…',
+        'settings.folderSynced': '已写入 {n} 张已有图片',
+        'settings.folderNothing': '没有新的图片需要写入',
+        'settings.folderDenied': '没有写入该目录的权限',
+        'error.saveImage': '保存图片失败',
+        'library.saveFailed': '保存失败',
         'option.custom': '自定义',
         'action.refreshFailed': '刷新失败',
         'notice.refreshed': '已刷新',
@@ -283,14 +1034,35 @@ window.__ModuleLoader__.load({
         'group.rename': 'Click to rename group',
         'group.move': 'Click to select the group or drag to move it',
         'group.ungroup': 'Ungroup',
+        'group.link': 'Drag the pin to connect the group’s images or video',
+        'group.linked': 'Connected {n} asset(s)',
+        'group.linkLimit': 'Up to 10 images and 1 video',
+        'group.linkInside': 'Cannot connect to a node inside this group',
+        'group.noMedia': 'This group has no images or video to connect',
+        'group.alreadyLinked': 'These assets are already connected to the target',
+        'group.color': 'Group color',
+        'group.colorDefault': 'Default',
         'panel.copied': 'Copied {n} · {mod}+V to paste',
         'action.upload': 'Upload',
         'action.addNode': 'Add node',
         'action.fit': 'Show all',
         'action.refresh': 'Refresh',
         'action.save': 'Save',
+        'canvas.new': 'New canvas',
+        'canvas.tabs': 'Canvas tabs',
+        'canvas.saveNow': 'Save the current canvas',
+        'canvas.saveLocationFailed': 'Could not choose the canvas save location',
+        'canvas.loading': 'Loading canvases…',
+        'canvas.loadFailed': 'Could not load the canvas list',
+        'canvas.close': 'Close canvas',
+        'canvas.keepOne': 'Keep at least one canvas',
+        'canvas.closeFailed': 'Could not close the canvas',
+        'canvas.reorderFailed': 'Could not reorder the canvases',
+        'canvas.rename': 'Double-click to rename the canvas',
+        'canvas.renameFailed': 'Could not rename the canvas',
         'action.export': 'Export',
         'action.import': 'Import',
+        'action.importExport': 'Import / Export',
         'action.settings': 'Settings',
         'action.preview': 'Preview',
         'action.zoomImage': 'Enlarge image',
@@ -299,9 +1071,21 @@ window.__ModuleLoader__.load({
         'action.delete': 'Delete',
         'action.close': 'Close',
         'action.cancel': 'Cancel',
+        'vip.title': 'VIP password',
+        'vip.passwordLabel': 'VIP password',
+        'vip.placeholder': 'Enter password',
+        'vip.confirm': 'OK',
+        'vip.required': 'Please top up for VIP',
+        'vip.wrong': 'Incorrect password',
+        'vip.empty': 'Enter the password',
+        'vip.unlocked': 'VIP unlocked',
+        'vip.unlockHint': 'Click to unlock VIP',
+        'vip.unlockedToast': 'Congratulations, you have unlocked VIP.',
+        'vip.lockOpen': 'Unlocked',
+        'vip.lockClosed': 'Locked',
+        'vip.menuLabel': 'VIP model status',
         'action.generate': 'Generate',
         'action.regenerate': 'Generate again',
-        'action.asReference': 'Use as reference',
         'action.removeReference': 'Remove reference',
         'action.prev': 'Previous',
         'action.next': 'Next',
@@ -311,10 +1095,15 @@ window.__ModuleLoader__.load({
         'update.recheck': 'Check again',
         'update.checking': 'Checking…',
         'update.later': 'Later',
+        'update.prompt': 'A new version is available. Update now?',
+        'update.update': 'Update',
+        'update.notNow': 'Not now',
         'update.badge': 'Update to',
         'update.latest': 'Latest',
         'update.source': 'source',
         'update.checkHint': 'Check for a newer version',
+        'update.latestNow': 'You are on the latest version',
+        'update.failed': 'Update failed',
         'action.copy': 'Copy image',
         'action.copyLink': 'Copy image address',
         'action.paste': 'Paste',
@@ -332,10 +1121,16 @@ window.__ModuleLoader__.load({
         'status.saved': 'Saved',
         'status.saving': 'Saving…',
         'status.saveFailed': 'Save failed',
+        'status.unsaved': 'Not saved',
+        'status.unsavedHint': 'No save location selected. Click here to choose one and save.',
         'status.generating': 'Generating…',
         'status.refreshing': 'Refreshing…',
         'status.failed': 'Failed',
         'status.noKey': 'No API key',
+        'status.zoomHint': 'Double-click to show all',
+        'status.savedHint': 'Click to save now',
+        'status.saveRetry': 'Save failed. Click to retry.',
+        'status.noKeyHint': 'Open settings to add an API key',
         'prompt.placeholder': 'Describe the image you want, @ to reference material',
         'prompt.empty': 'The prompt is empty',
         'prompt.needText': 'Write a prompt first',
@@ -368,10 +1163,12 @@ window.__ModuleLoader__.load({
         'node.textPlaceholder': 'Write something — a character sheet, or a style note',
         'node.image': 'Image node',
         'node.video': 'Video node',
-        'video.placeholder': 'Describe the video you want…',
         'node.whiteboard': 'Whiteboard',
+        'video.placeholder': 'Describe the video you want…',
         'node.asset': 'Material',
         'node.title': 'Title',
+        'node.detailsShow': 'Show prompt and settings',
+        'node.detailsHide': 'Hide prompt and settings',
         'node.titleHint': 'Double-click the node name to rename it',
         'node.insertFragment': 'Insert',
         'node.references': '@ Reference material',
@@ -379,6 +1176,7 @@ window.__ModuleLoader__.load({
         'ratio.auto': 'Auto',
         'label.resolution': 'Resolution',
         'label.quality': 'Quality',
+        'label.generationQuality': 'Generation quality',
         'label.complexity': 'Complexity',
         'option.default': 'Default',
         'option.low': 'Low',
@@ -402,12 +1200,12 @@ window.__ModuleLoader__.load({
         'whiteboard.ellipse': 'Circle',
         'whiteboard.arrow': 'Arrow',
         'whiteboard.dashed': 'Dashed line',
+        'whiteboard.maximize': 'Maximize canvas',
         'whiteboard.select': 'Select',
         'whiteboard.text': 'Text',
         'whiteboard.textPlaceholder': 'Type text, press Enter',
         'whiteboard.scale': 'Scale',
         'whiteboard.rotate': 'Rotate',
-        'whiteboard.maximize': 'Maximize canvas',
         'label.background': 'Background',
         'background.transparent': 'Transparent',
         'background.opaque': 'Opaque',
@@ -425,14 +1223,33 @@ window.__ModuleLoader__.load({
         'library.savedBatch': 'Saved',
         'library.delete': 'Delete',
         'library.deleted': 'Deleted',
-        'library.deleteFailed': 'Delete failed',        'crash.title': 'This part failed to render',
+        'library.deleteFailed': 'Delete failed',
+        'library.openFolder': 'Open image folder',
+        'library.openFolderFailed': 'Could not open the folder',
+        'crash.title': 'This part failed to render',
         'crash.reset': 'Try again',
         'label.size': 'Size',
-        'label.duration': 'Duration',
         'label.references': 'References',
         'label.baseUrl': 'Endpoint',
         'label.apiKey': 'API key',
         'label.defaultSize': 'Default size',
+        'label.duration': 'Duration',
+        'label.videoMode': 'Mode',
+        'videoMode.text': 'Text to video',
+        'videoMode.first_frame': 'First-frame video',
+        'videoMode.first_last': 'First & last frames',
+        'videoMode.reference': 'Multi-reference',
+        'videoMode.textHint': 'Generate from the prompt only',
+        'videoMode.firstFrameHint': 'Use the first connected image as the first frame',
+        'videoMode.firstLastHint': 'Use the first two connected images as the first and last frames',
+        'videoMode.referenceHint': 'Use connected images and at most one connected video as references',
+        'videoMode.needOneImage': 'First-frame mode needs at least one connected image and no video',
+        'videoMode.needTwoImages': 'First & last frames needs at least two images in order and no video',
+        'videoMode.needMedia': 'Multi-reference needs at least one connected image or video',
+        'videoMode.tooManyImages': 'At most {n} reference images',
+        'videoMode.oneVideo': 'Multi-reference accepts at most one video',
+        'videoMode.readingVideo': 'Reading the reference video duration…',
+        'videoMode.priceHint': 'Estimated from the current 65535 group price and the video token formula; the final task charge may differ',
         'label.keyConfigured': 'Configured',
         'label.keyMissing': 'Not set',
         'empty.title': 'Start your first board',
@@ -443,6 +1260,15 @@ window.__ModuleLoader__.load({
         'preview.zoomIn': 'Zoom in',
         'preview.zoomOut': 'Zoom out',
         'preview.reset': 'Reset',
+        'preview.zoom': 'Zoom',
+        'preview.zoomSliderHint': 'Drag up to zoom in · drag down to zoom out',
+        'preview.compare': 'Image compare',
+        'preview.maximize': 'Maximize preview',
+        'preview.restore': 'Restore preview',
+        'preview.resize': 'Drag an edge or corner to resize the preview panel',
+        'preview.dual': 'Split compare',
+        'preview.exitDual': 'Exit split compare',
+        'preview.dualNeedsTwo': 'Open two preview windows to use Split compare',
       'theme.toDark': 'Switch to dark',
         'annotate.title': 'Annotate',
         'annotate.pen': 'Pen',
@@ -451,14 +1277,15 @@ window.__ModuleLoader__.load({
         'annotate.eraser': 'Eraser',
         'annotate.text': 'Text',
         'annotate.textPlaceholder': 'Type a label, press Enter',
-        'annotate.scale': 'Scale',
-        'annotate.rotate': 'Rotate',
         'annotate.moving': 'Moving',
         'annotate.undo': 'Undo',
         'annotate.clear': 'Clear',
         'annotate.size': 'Size',
+        'annotate.sizeWheel': 'Size (select a mark and use the mouse wheel)',
         'annotate.done': 'Done',
         'annotate.hint': 'Drag on the picture to annotate, then press Done to bake a copy',
+        'annotate.scale': 'Scale',
+        'annotate.rotate': 'Rotate',
       'theme.toLight': 'Switch to light',
         'crop.size': 'Output size',
         'crop.apply': 'Apply crop',
@@ -480,10 +1307,14 @@ window.__ModuleLoader__.load({
         'upscale.noImage': 'This card has no picture yet',
         'upscale.failed': 'Upscale failed',
         'upscale.short': 'HD',
-        'settings.title': 'Image provider',
+        'settings.title': 'Settings',
         'settings.baseUrlHint': 'Root URL of an OpenAI-compatible endpoint, e.g. https://sub-proxy-us.65535.space',
         'settings.modelHint': 'Use a name from the list, or type a custom model name; leave empty for the default model',
         'settings.keyHint': 'The key stays on this machine and is never written into the board file.',
+        'settings.showPrices': 'Show model prices',
+        'settings.hidePrices': 'Hide model prices',
+        'settings.unlockBaseUrl': 'Unlock API address',
+        'settings.lockBaseUrl': 'Lock API address',
         'settings.keyStripLabel': 'Image API key',
         'settings.saveKey': 'Save',
         'settings.savingKey': 'Saving',
@@ -495,6 +1326,7 @@ window.__ModuleLoader__.load({
         'settings.saved': 'Settings saved',
         'settings.save': 'Save settings',
         'settings.clearKey': 'Clear key',
+        'settings.guide': 'Guide',
         'settings.modelsFromCatalog': 'Model list: from the 65535 catalogue (with prices)',
         'settings.modelsFromApi': 'Model list: read automatically from the configured API address',
         'settings.modelsFallback': 'Model list: could not load automatically; showing the built-in fallback list',
@@ -503,6 +1335,25 @@ window.__ModuleLoader__.load({
         'settings.keyFromCredentials': 'API key: read from the credential store',
         'settings.keyFromFile': 'API key: read from the local file',
         'settings.keyNotRead': 'API key: not read',
+        'settings.keyFromBrowser': 'API key: stored only in this browser',
+        'settings.folderTitle': 'Image save folder',
+        'settings.folderHint': 'New pictures from generation, upload, crop and annotate are copied here; Download writes into it too.',
+        'settings.folderNoDir': 'No folder chosen — pictures live in the browser; downloads use your browser\'s default folder.',
+        'settings.folderGranted': 'writable',
+        'settings.folderPrompt': 'permission needed',
+        'settings.folderUnsupported': 'This browser cannot choose a local folder; use Chrome or Edge (downloads still use the browser\'s default folder).',
+        'settings.folderChoose': 'Choose folder',
+        'settings.folderChange': 'Change folder…',
+        'settings.folderGrant': 'Allow writing',
+        'settings.folderClear': 'Clear folder',
+        'settings.folderChooseFailed': 'Folder operation failed',
+        'settings.folderSync': 'Write existing pictures to this folder',
+        'settings.folderSyncing': 'Writing…',
+        'settings.folderSynced': 'Wrote {n} existing picture(s)',
+        'settings.folderNothing': 'No new pictures needed writing',
+        'settings.folderDenied': 'Writing to this folder is not allowed',
+        'error.saveImage': 'Could not save the picture',
+        'library.saveFailed': 'Save failed',
         'option.custom': 'custom',
         'error.upload': 'Upload failed',
         'error.generate': 'Generation failed',
@@ -531,8 +1382,11 @@ window.__ModuleLoader__.load({
     const RATIO_OPTIONS = [AUTO_RATIO, ...RATIOS]
     const RESOLUTIONS = ['1K', '2K', '4K']
     /** The ratio a new card starts on. */
-    const DEFAULT_RATIO = '1:1'
+    const DEFAULT_RATIO = AUTO_RATIO
+    /** Legacy 1K/2K reading for stored pixel sizes; new cards use the setting. */
     const DEFAULT_RESOLUTION = '1K'
+    const DEFAULT_GENERATION_QUALITY = '2K'
+    const AUTOSAVE_FILE = 'GEasy简单画布-自动保存.json'
     const RATIO_BASE = {
       '1:1': [1024, 1024],
       '4:3': [1360, 1020],
@@ -581,7 +1435,7 @@ window.__ModuleLoader__.load({
     function resolutionOfNode(node) {
       if (typeof node?.resolution === 'string' && RESOLUTIONS.includes(node.resolution)) return node.resolution
       if (typeof node?.size === 'string' && /^\d+x\d+$/u.test(node.size)) return pickersFrom(node.size).resolution
-      return DEFAULT_RESOLUTION
+      return DEFAULT_GENERATION_QUALITY
     }
 
     /** 4K is offered only on the model families that accepted it upstream. */
@@ -706,6 +1560,115 @@ window.__ModuleLoader__.load({
      */
     const DEFAULT_MODEL = 'gpt-image-2.5-flare'
     const DEFAULT_VIDEO_MODEL = 'seedance-2.0-fast-native'
+    const LAST_MODEL_STORAGE_KEY = 'geasy-canvas-last-models'
+    const SHOW_PRICES_STORAGE_KEY = 'geasy-canvas-show-prices'
+    const UPDATED_VERSION_STORAGE_KEY = 'geasy-canvas-updated-version'
+    const VIP_MODEL = 'seedream-5.5'
+    const VIDEO_MODES = ['text', 'first_frame', 'first_last', 'reference']
+    const SEEDANCE_25_PIXELS = {
+      '480p': { '16:9': [854, 480], '4:3': [752, 560], '1:1': [640, 640], '3:4': [560, 752], '9:16': [480, 854], '21:9': [992, 432] },
+      '720p': { '16:9': [1280, 720], '4:3': [1112, 834], '1:1': [960, 960], '3:4': [834, 1112], '9:16': [720, 1280], '21:9': [1470, 630] },
+      '1080p': { '16:9': [1920, 1080], '4:3': [1664, 1248], '1:1': [1440, 1440], '3:4': [1248, 1664], '9:16': [1080, 1920], '21:9': [2206, 946] },
+      '4K': { '16:9': [3840, 2160], '4:3': [3326, 2494], '1:1': [2880, 2880], '3:4': [2494, 3326], '9:16': [2160, 3840], '21:9': [4398, 1886] },
+    }
+    const SEEDANCE_20_PIXELS = {
+      ...SEEDANCE_25_PIXELS,
+      '480p': { ...SEEDANCE_25_PIXELS['480p'], '16:9': [864, 496], '9:16': [496, 864] },
+    }
+
+    function videoModeOf(node, references = []) {
+      if (VIDEO_MODES.includes(node?.videoMode)) return node.videoMode
+      if (references.length === 0) return 'text'
+      if (references.length === 1 && references[0]?.isVideo !== true) return 'first_frame'
+      return 'reference'
+    }
+
+    function videoPixels(model, resolution, ratio, reference) {
+      const table = /^seedance-2\.5-|^seedance-2-5-/u.test(model) ? SEEDANCE_25_PIXELS : SEEDANCE_20_PIXELS
+      const row = table[resolution]
+      if (row === undefined) return undefined
+      if (typeof ratio === 'string' && row[ratio] !== undefined) return row[ratio]
+      if (reference?.width > 0 && reference?.height > 0) {
+        const aspect = reference.width / reference.height
+        const nearest = Object.keys(row).reduce((best, key) => {
+          const [w, h] = row[key]
+          const distance = Math.abs(w / h - aspect)
+          return distance < best.distance ? { key, distance } : best
+        }, { key: '16:9', distance: Infinity }).key
+        return row[nearest]
+      }
+      return row['16:9']
+    }
+
+    function videoPriceFor(modelEntry, model, node, references, durations) {
+      const pricing = modelEntry?.pricing
+      if (pricing === undefined || pricing === null) return null
+      const seconds = Number(node?.seconds) || modelEntry.defaultDuration || 5
+      const mode = videoModeOf(node, references)
+      if (pricing.type === 'per_second') {
+        const micro = Number(pricing.sizePrices?.[node?.resolution]) || Number(pricing.perSecondMicro) || 0
+        if (micro <= 0) return null
+        const amount = (micro / 1e6) * seconds
+        return { label: `$${amount.toFixed(amount < 0.1 ? 3 : 2)}`, amount, currency: 'USD' }
+      }
+      if (pricing.type === 'per_request') {
+        const amount = (Number(pricing.perRequestMicro) || 0) / 1e6
+        if (amount <= 0) return null
+        return { label: `$${amount.toFixed(3)}`, amount, currency: 'USD' }
+      }
+      if (pricing.type !== 'token') return null
+      const resolution = modelEntry.resolutions?.includes(node?.resolution) ? node.resolution : (modelEntry.resolutions?.[0] ?? '720p')
+      const ratio = node?.ratio === 'auto' || !node?.ratio ? 'auto' : node.ratio
+      const reference = (mode === 'first_frame' || mode === 'first_last') ? references.find((entry) => !entry.isVideo) : undefined
+      const dims = videoPixels(model, resolution, ratio, reference)
+      const rate = pricing.tokenPrices?.[resolution]
+      if (dims === undefined || rate === undefined) return null
+      const videoRefs = mode === 'reference'
+        ? references.filter((entry) => entry.isVideo && durations[entry.assetId] > 0)
+        : []
+      const inputSeconds = videoRefs.reduce((total, entry) => total + durations[entry.assetId], 0)
+      const inputRate = videoRefs.length > 0 ? (rate.withVideo ?? rate.noVideo) : rate.noVideo
+      if (!(inputRate > 0)) return null
+      const tokens = (inputSeconds + seconds) * dims[0] * dims[1] * 24 / 1024
+      const amount = tokens * inputRate / 1e9
+      return {
+        label: `${ratio === 'auto' ? '约 ' : ''}¥${amount.toFixed(2)}`,
+        amount,
+        currency: 'CNY',
+        tokens,
+        inputSeconds,
+        rateCnyPerMillion: inputRate / 1000,
+      }
+    }
+
+    function readLastModels() {
+      try {
+        const stored = JSON.parse(window.localStorage.getItem(LAST_MODEL_STORAGE_KEY) ?? '{}')
+        return {
+          image: typeof stored?.image === 'string' ? stored.image : '',
+          video: typeof stored?.video === 'string' ? stored.video : '',
+        }
+      } catch {
+        return { image: '', video: '' }
+      }
+    }
+
+    function modelOptionLabel(entry, showPrices) {
+      if (entry === null || entry === undefined) return ''
+      const name = typeof entry.name === 'string' && entry.name !== '' ? entry.name : String(entry.value ?? '')
+      const priceLabel = typeof entry.priceLabel === 'string' ? entry.priceLabel : ''
+      if (priceLabel !== '') return showPrices ? `${name} · ${priceLabel}` : name
+      if (typeof entry.label === 'string' && entry.label !== '') {
+        if (showPrices) return entry.label
+        const prefix = `${name} · `
+        if (entry.label.startsWith(prefix)) {
+          const tail = entry.label.slice(prefix.length)
+          if (/^(?:\$|¥|价格|参考价)/u.test(tail) && !/自定义/u.test(tail)) return name
+        }
+        return entry.label
+      }
+      return name
+    }
 
     const MIN_ZOOM = 0.08
     const MAX_ZOOM = 4
@@ -729,54 +1692,6 @@ window.__ModuleLoader__.load({
     const UPLOAD_MAX_BYTES = 24 * 1024 * 1024
     const HEAD_HEIGHT = 30
     const DOT_TOP = 32
-
-    /**
-     * Full release notes for recent versions, kept in the plugin itself.
-     * The GitHub update check can fall back to the Atom feed, which has no
-     * release body at all — this is the text the post-update note uses.
-     * When cutting a new release, add that version's update content here.
-     */
-    const RELEASE_NOTES = {
-      '1.11.0': `从 v1.10.1 → v1.11.0 的更新：
-
-新增
-- 白板节点：实心、虚边、橡皮擦，方块、三角、圆形、箭头、虚线，撤销（按钮及选中后 Ctrl+Z）、导出 PNG、放大画布。
-- 白板视图操作：中键或右键拖拽平移、滚轮缩放、触控板双指捏合与双指平移。
-- Nano Banana 3 的「背景」选项：默认、透明、不透明。
-- 版本号有新版本时显示红点；更新后自动在画布添加文本节点，写有本次更新内容和「作者：gcs」。
-
-调整
-- 双击节点 → 放大该节点并居中。
-- 只有提示词右侧的小方框会放大提示词；只有图片上的放大图标会打开大图，点击图片本身不再放大；放大图右键可下载。
-- 滚轮在画布任何位置都能以指针为中心缩放。
-- 导出 JSON 现在内嵌图片，导入后能恢复图片。
-- 顶栏精简：去掉「添加节点」「上传」「保存」；「适应视图」改名「显示全部」；去掉 API Key 长条，只保留「简单画布」后面的齿轮图标。
-- 白板工具改为纯图标按钮；笔刷大小和颜色移到画布左上角（竖排大小滑杆 + 颜色圆点）。
-- 「导出 PNG」改成上箭头图标加「PNG」字样。`,
-      '1.11.1': `从 v1.11.0 → v1.11.1 的更新：
-
-修复
-- 更新后的自动文本节点改为读取插件内置的完整更新说明，不再因 GitHub 限流走 Atom 而内容为空。
-- 模型列表不再只认 65535.space：任何配置的 OpenAI 兼容 API 地址都会自动从它的 /v1/models 读取并筛选图像模型；没读到 API Key 时模型列表也能加载。
-- 设置窗口显示模型列表来源、读取失败原因和 API Key 来源（凭据库/本机文件/未读取到）。
-- 设置里填写的自定义模型名不再被列表覆盖，模型下拉会显示「自定义」，新卡默认使用设置里的模型。
-
-调整
-- 节点除按钮、输入框、下拉框等控件外，几乎任何位置都能按住拖拽移动：图片显示区、文本输入区（拖动超过 4 像素）、标题周围和留白都行；单击文本区仍可编辑。`,
-      '1.12.0': `从 v1.11.1 → v1.12.0 的更新：
-
-新增
-- 视频节点：支持文生视频、图生视频；模型、分辨率、比例、时长可选；一张图片作首帧、多张图片作参考图；Host 提交并轮询任务，完成后可直接播放视频。
-- 白板升级：无限画布、文字工具、框选工具；选中的笔迹、形状或文字可拖动、缩放、旋转；缩放范围 0.05–16。
-- 标注文字支持缩放和旋转手柄，导出沿用变换结果。
-- 会话顶栏右上角新增 GEasy简单画布图标按钮，点击打开右侧简单画布面板。
-- Mac 触控板双指左右滑可拖动画布。
-
-调整
-- 节点引脚改为垂直居中，连线从节点中点起止。
-- 「简单画布」更名为「GEasy简单画布」。
-- 图标改为两个实心小圆点与连线组成的直角方形大写 G。`,
-    }
 
     const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
     const newId = (prefix) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
@@ -1111,7 +2026,21 @@ window.__ModuleLoader__.load({
     }
 
     function assetUrl(id) {
+      if (window.GeasyHost !== undefined) return window.GeasyHost.assetUrl(id)
       return `${API}/assets/${id}`
+    }
+
+    /** Copy a Host-stored asset into the optional user-chosen output folder. */
+    async function mirrorHostAsset(id) {
+      if (window.GeasyFiles === undefined || typeof id !== 'string' || id === '') return
+      try {
+        const response = await fetch(assetUrl(id))
+        if (!response.ok) return
+        const blob = await response.blob()
+        await window.GeasyFiles.mirrorAsset(id, blob)
+      } catch {
+        // The Host copy is authoritative; a local-folder failure must not break the board.
+      }
     }
 
     /** Turn one embedded data: URL from an exported board back into image bytes. */
@@ -1147,6 +2076,7 @@ window.__ModuleLoader__.load({
      * generation surfaced as the opaque "fetch failed" instead of a real error.
      */
     async function requestJson(path, options, timeoutMs) {
+      if (window.GeasyHost !== undefined) return await window.GeasyHost.request(path, options, timeoutMs)
       let signal
       let timer
       if (typeof timeoutMs === 'number' && timeoutMs > 0) {
@@ -1280,6 +2210,23 @@ window.__ModuleLoader__.load({
       return kind === 'whiteboard' || kind === 'image' || kind === 'video' || (kind === 'merge' && isTextSource(source))
     }
 
+    /** Images and one video a group pin can feed into another card. */
+    function groupReferenceSources(group, nodes) {
+      const byId = new Map(nodes.map((node) => [node.id, node]))
+      const members = group.nodeIds.map((id) => byId.get(id)).filter((node) => node !== undefined)
+      const images = members.filter((node) =>
+        (node.kind === 'image' || node.kind === 'asset') && typeof node.assetId === 'string' && node.assetId !== '',
+      )
+      const videos = members.filter((node) =>
+        node.kind === 'video' && typeof node.assetId === 'string' && node.assetId !== '',
+      )
+      return {
+        images: images.slice(0, 10),
+        videos: videos.slice(0, 1),
+        clipped: images.length > 10 || videos.length > 1,
+      }
+    }
+
     /**
      * The card under a viewport point, wherever the pointer is on that card.
      *
@@ -1392,7 +2339,8 @@ window.__ModuleLoader__.load({
         if (nodeIds.length < 2) continue
         seen.add(group.id)
         for (const id of nodeIds) available.delete(id)
-        groups.push({ id: group.id, nodeIds, name: typeof group.name === 'string' ? group.name.trim().slice(0, 60) : '' })
+        const color = typeof group.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(group.color) ? group.color : ''
+        groups.push({ id: group.id, nodeIds, name: typeof group.name === 'string' ? group.name.trim().slice(0, 60) : '', ...(color ? { color } : {}) })
       }
       return { nodes, edges, groups, lastVersion: typeof board?.lastVersion === 'string' ? board.lastVersion : '' }
     }
@@ -1602,8 +2550,52 @@ window.__ModuleLoader__.load({
 
     const CSS = `
 .icv-root{display:flex;flex-direction:column;height:100%;min-height:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-size:13px;position:relative}
-.icv-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);flex:none;flex-wrap:wrap}
-.icv-bar-title{font-weight:600;font-size:13px;margin-right:4px}
+.icv-bar{display:flex;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);flex:none;flex-wrap:nowrap;min-width:0}
+.icv-brand{display:inline-flex;align-items:flex-start;gap:5px;flex:none}
+.icv-bar-logo-wrap{display:inline-flex;align-items:flex-start;flex:none;line-height:0}
+.icv-bar-logo{display:block;width:24px;height:24px;max-width:none;flex:none;user-select:none}
+.icv-bar-logo-dark{display:none}
+body[data-ds-dark-theme] .icv-bar-logo-light{display:none}
+body[data-ds-dark-theme] .icv-bar-logo-dark{display:block}
+.icv-vip-wrap{position:relative;display:inline-flex;align-items:flex-start;flex:none}
+.icv-vip-btn{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0;padding:0;border:1px solid #c9961f;border-radius:5px;background:transparent;line-height:1;cursor:pointer;box-sizing:border-box;flex:none}
+.icv-vip-btn:hover{filter:brightness(1.06)}
+.icv-vip-btn:focus-visible{outline:2px solid #e5ad2c;outline-offset:2px}
+.icv-vip-ink{display:inline-block;font-family:"PingFang SC","苹方-简","Microsoft YaHei",sans-serif;font-weight:700;color:#c9961f;letter-spacing:.02em;line-height:1}
+.icv-vip-word{font-size:8px;line-height:1;letter-spacing:0;white-space:nowrap}
+.icv-vip-toast{position:fixed;left:50%;top:94px;z-index:160;pointer-events:none;transform:translateX(-50%);animation:icvVipToastIn .32s cubic-bezier(.2,.8,.2,1);white-space:nowrap}
+.icv-vip-toast-text{font-size:25px;line-height:1.35;letter-spacing:.035em}
+@keyframes icvVipToastIn{from{opacity:0;transform:translate(-50%,-10px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.icv-vip-menu{position:absolute;top:calc(100% + 10px);left:-8px;z-index:120;padding:1.5px;border-radius:10px;background:#c9961f;box-shadow:0 8px 20px rgba(0,0,0,.16)}
+.icv-vip-menu-inner{min-width:220px;padding:11px 14px;border-radius:8.5px;background:var(--dsw-alias-bg-overlay);display:flex;flex-direction:column;gap:10px}
+.icv-vip-menu-row{display:flex;align-items:center;gap:8px;white-space:nowrap}
+.icv-vip-menu-text{font-size:13px;line-height:1.2}
+.icv-vip-lock{display:block;flex:none}
+.icv-vip-modal{width:min(380px,92vw)}
+.icv-vip-field{display:flex;flex-direction:column;gap:8px}
+.icv-vip-label{font-size:12px;color:var(--dsw-alias-label-secondary)}
+.icv-vip-shell{padding:1px;border-radius:7px;background:linear-gradient(135deg,#6d4301 0%,#f4ca54 16%,#fff8cf 30%,#c58a0b 47%,#ffdf74 63%,#fff3ae 78%,#936007 100%);box-shadow:0 0 0 1px rgba(84,51,0,.32),0 4px 14px rgba(204,142,16,.2)}
+.icv-vip-shell:focus-within{box-shadow:0 0 0 1px rgba(84,51,0,.4),0 4px 14px rgba(204,142,16,.26)}
+.icv-vip-input{width:100%;height:38px;padding:0 12px;border:0;border-radius:6px;background:var(--dsw-alias-bg-layer-1,#fff);color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;outline:none;box-sizing:border-box}
+.icv-vip-input::placeholder{color:var(--dsw-alias-label-secondary);opacity:.75}
+.icv-vip-confirm{display:inline-flex;align-items:center;justify-content:center;width:46px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;cursor:pointer;flex:none;line-height:0;box-shadow:0 3px 7px rgba(103,65,0,.2)}
+.icv-vip-confirm:hover{filter:brightness(1.05)}
+.icv-vip-confirm:active{transform:translateY(1px);box-shadow:0 2px 4px rgba(103,65,0,.2)}
+.icv-vip-confirm:disabled{opacity:.55;cursor:default;transform:none}
+.icv-vip-confirm:focus-visible{outline:2px solid #c38a13;outline-offset:2px}
+.icv-tabs-wrap{display:flex;align-items:center;gap:2px;flex:1 1 auto;min-width:0;margin-left:2px}
+.icv-tabs{display:flex;align-items:center;gap:2px;flex:0 1 auto;min-width:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+.icv-tabs::-webkit-scrollbar{display:none}
+.icv-tab{display:inline-flex;align-items:center;gap:5px;height:28px;box-sizing:border-box;border:1px solid transparent;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;padding:0 5px 0 10px;max-width:200px;cursor:grab;user-select:none;flex:none;white-space:nowrap}
+.icv-tab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2)}
+.icv-tab[aria-selected="true"]{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l1);font-weight:600}
+.icv-tab[data-dragging="true"]{opacity:.5}
+.icv-tab-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icv-tab-input{height:22px;width:110px;max-width:150px;padding:0 5px;border:1px solid var(--dsw-alias-brand-primary);border-radius:4px;background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;outline:none;box-sizing:border-box}
+.icv-tab-close{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;padding:0;border:0;border-radius:4px;background:transparent;color:inherit;opacity:.62;cursor:pointer;flex:none}
+.icv-tab-close:hover{opacity:1;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.icv-tab-add{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;margin:0;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}
+.icv-tab-add:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
 .icv-spacer{flex:1}
 .icv-btn{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 10px;border-radius:7px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
 .icv-btn:hover{border-color:var(--dsw-alias-border-l2)}
@@ -1623,24 +2615,59 @@ body[data-ds-dark-theme] .icv-btn-primary{color:var(--dsw-static-neutral-bluish-
 .icv-update-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--dsw-alias-state-error-primary,#e5484d);box-shadow:0 0 0 2px var(--dsw-alias-bg-layer-1);flex:none}
 .icv-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
 .icv-icon-btn:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.icv-bar-icon{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:7px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;flex:none}
+.icv-bar-icon:hover{background:transparent;color:var(--dsw-alias-label-primary)}
+.icv-bar-icon:disabled{opacity:.5;cursor:default}
+.icv-bar-icon:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .icv-chip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;font-size:11px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);border:1px solid var(--dsw-alias-border-l1);white-space:nowrap}
 .icv-chip-ok{color:var(--dsw-alias-state-success-primary)}
 .icv-chip-warn{color:var(--dsw-alias-state-warn-primary)}
 .icv-chip-error{color:var(--dsw-alias-state-error-primary)}
+.icv-chip-btn{font:inherit;font-size:11px;cursor:pointer}
+.icv-chip-btn:hover{border-color:var(--dsw-alias-border-l2);filter:brightness(1.04)}
+.icv-chip-btn:disabled{opacity:.6;cursor:default}
+.icv-settings-status{display:inline-flex;align-items:center;gap:6px;margin-right:8px;flex:none}
+.icv-provider-status{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 8px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);font-size:12px;font-weight:600;white-space:nowrap;box-sizing:border-box}
+.icv-provider-status.is-ok{color:var(--dsw-alias-state-success-primary)}
+.icv-provider-status.is-error{color:var(--dsw-alias-state-error-primary)}
+.icv-status-dot{width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+.icv-price-eye{width:24px;height:24px}
+.icv-input-wrap{position:relative}
+.icv-input-wrap .icv-input{padding-right:36px}
+.icv-input:disabled{opacity:.65;cursor:not-allowed}
+.icv-input-lock{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer}
+.icv-input-lock:hover{background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.icv-top-wrap{position:relative;display:inline-flex;align-items:center;flex:none}
+.icv-top-menu{position:absolute;top:calc(100% + 6px);right:0;z-index:130;min-width:124px;padding:4px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);box-shadow:0 12px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;gap:2px}
+.icv-top-menu-item{display:flex;align-items:center;gap:8px;width:100%;padding:7px 10px;border:0;border-radius:6px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;text-align:left;cursor:pointer;white-space:nowrap}
+.icv-top-menu-item:hover{background:var(--dsw-alias-bg-layer-2)}
+.icv-version-chip.icv-version-gold{color:#c9961f;border-color:rgba(201,150,31,.55)}
+.icv-zoom-chip{cursor:pointer;user-select:none}
+.icv-tip{position:fixed;z-index:9999;left:0;top:0;pointer-events:none;padding:4px 8px;border-radius:6px;background:#1f2430;color:#fff;font-size:12px;line-height:1.4;white-space:nowrap;border:1px solid rgba(255,255,255,.08);box-shadow:0 6px 18px rgba(0,0,0,.28)}
+body[data-ds-dark-theme] .icv-tip{background:#2b3445;border-color:rgba(255,255,255,.14)}
+.icv-select.icv-select-model-vip{color:#c9961f}
 .icv-stage{position:relative;flex:1;min-height:0;overflow:hidden;touch-action:none;cursor:grab;background-color:var(--dsw-alias-bg-base);
   background-image:radial-gradient(var(--dsw-alias-border-l1) 1px, transparent 1px);background-size:24px 24px}
 .icv-stage[data-panning="true"]{cursor:grabbing}
 .icv-stage:has(input:focus,textarea:focus,select:focus,[contenteditable]:focus) .icv-hint{display:none}
 .icv-stage[data-linking="true"]{cursor:crosshair}
 .icv-world{position:absolute;left:0;top:0;width:0;height:0;transform-origin:0 0}
-.icv-group{position:absolute;box-sizing:border-box;border-radius:18px;border:1px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--dsw-alias-brand-primary) 7%,transparent)}
-.icv-group[data-selected="true"]{border-color:var(--dsw-alias-brand-primary);background:color-mix(in srgb,var(--dsw-alias-brand-primary) 11%,transparent)}
+.icv-group{position:absolute;box-sizing:border-box;border-radius:18px;border:1px solid color-mix(in srgb,var(--icv-group-color) 38%,var(--dsw-alias-border-l1));background:color-mix(in srgb,var(--icv-group-color) 7%,transparent)}
+.icv-group[data-selected="true"]{border-color:var(--icv-group-color);background:color-mix(in srgb,var(--icv-group-color) 11%,transparent)}
 .icv-group-head{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px 0 20px;pointer-events:auto;cursor:grab;user-select:none;color:var(--dsw-alias-label-secondary)}
 .icv-group-head:active{cursor:grabbing}
 .icv-group-head .icv-node-head-title{font-size:14px;max-width:min(360px,55%);width:fit-content;field-sizing:content;min-width:72px}
 .icv-group-head .icv-btn{margin-left:auto;color:var(--dsw-alias-label-secondary)}
+.icv-group-colors{display:flex;align-items:center;gap:4px}
+.icv-group-color{width:15px;height:15px;padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:50%;cursor:pointer}
+.icv-group-color-default{background:var(--dsw-alias-brand-primary)}
+.icv-group-color[aria-pressed="true"]{outline:2px solid var(--dsw-alias-label-primary);outline-offset:1px}
 .icv-edges{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
 .icv-edge{fill:none;stroke:var(--dsw-alias-border-l2);stroke-width:1.6}
+.icv-edge-flow,.icv-edge-flow-glow{fill:none;stroke-linecap:round;pointer-events:none;stroke-dasharray:38 160;animation:icvEdgeFlow .9s linear infinite}
+.icv-edge-flow{stroke:#ffcf5a;stroke-width:2.2}
+.icv-edge-flow-glow{stroke:#f0b429;stroke-width:6;opacity:.42;filter:blur(2.2px)}
+@keyframes icvEdgeFlow{0%{stroke-dashoffset:38}62%{stroke-dashoffset:-100}100%{stroke-dashoffset:-100}}
 .icv-edge-active{stroke:var(--dsw-alias-brand-primary);stroke-width:2;stroke-dasharray:6 4}
 .icv-edge-hit{fill:none;stroke:transparent;stroke-width:16;pointer-events:stroke;cursor:pointer}
 .icv-edges g:hover .icv-edge{stroke:var(--dsw-alias-brand-primary);stroke-width:2.5}
@@ -1701,7 +2728,7 @@ body[data-ds-dark-theme] .icv-thumb-zoom:hover{color:var(--dsw-static-neutral-bl
 .icv-prompt-expand:hover{color:var(--dsw-alias-brand-primary)}
 .icv-controls{display:flex;align-items:center;gap:5px;padding:7px 9px;flex-wrap:wrap;border-bottom:1px solid var(--dsw-alias-border-l1)}
 .icv-select{height:26px;padding:0 4px;border-radius:6px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);font:inherit;font-size:11px;max-width:120px;min-width:0}
-.icv-select-model{max-width:230px}
+.icv-select-model{max-width:300px}
 .icv-controls-label{flex:none;white-space:nowrap;font-size:11px;color:var(--dsw-alias-label-secondary)}
 .icv-busy-elapsed{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums}
 .icv-annotate{width:auto;max-width:min(1100px,95vw);display:flex;flex-direction:column}
@@ -1726,12 +2753,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-annotate-color{width:20px;height:20px;border-radius:50%;border:2px solid var(--dsw-alias-border-l1);cursor:pointer;padding:0}
 .icv-annotate-color[data-active="true"]{border-color:var(--dsw-alias-brand-primary);transform:scale(1.15)}
 .icv-annotate-size{width:90px;accent-color:var(--dsw-alias-brand-primary)}
+.icv-annotate-size-num{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;min-width:22px;color:var(--dsw-alias-label-secondary)}
 .icv-annotate-hint{font-size:11px;color:var(--dsw-alias-label-secondary)}
 
 .icv-node-foot{display:flex;align-items:center;gap:4px;padding:5px 9px;flex-wrap:wrap}
+.icv-video-mode-hint{padding:0 9px 7px;font-size:10.5px;line-height:1.5;color:var(--dsw-alias-label-secondary)}
+.icv-video-mode-hint[data-error="true"]{color:var(--dsw-alias-state-error-primary)}
+.icv-image-details-toggle-wrap{display:flex;justify-content:flex-start;padding:2px 8px 8px}
+.icv-image-details-toggle{display:inline-flex;align-items:center;gap:3px;height:22px;padding:0 7px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font:inherit;font-size:10.5px;cursor:pointer}
+.icv-image-details-toggle:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
+.icv-image-details-arrow{font-size:11px;line-height:1}
 .icv-refs{display:flex;align-items:center;gap:4px;padding:0 9px 7px;flex-wrap:wrap}
 .icv-ref{position:relative;width:34px;height:34px;border-radius:6px;overflow:hidden;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-2)}
-.icv-ref img{width:100%;height:100%;object-fit:cover;display:block}
+.icv-ref img,.icv-ref video{width:100%;height:100%;object-fit:cover;display:block}
 .icv-ref-x{position:absolute;top:0;right:0;width:14px;height:14px;border:0;border-radius:0 0 0 6px;background:rgba(0,0,0,.6);color:#fff;font-size:10px;line-height:14px;text-align:center;padding:0;cursor:pointer}
 .icv-text{width:100%;box-sizing:border-box;border:0;border-bottom:1px solid var(--dsw-alias-border-l1);background:transparent;color:inherit;font:inherit;font-size:12.5px;line-height:1.7;padding:10px 9px;resize:vertical;min-height:120px;outline:none}
 .icv-text::placeholder{color:var(--dsw-alias-label-secondary)}
@@ -1768,6 +2802,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-port:hover{border-color:var(--dsw-alias-brand-primary);background:var(--dsw-alias-brand-primary)}
 .icv-port-out{right:-6px;top:50%;transform:translateY(-50%)}
 .icv-port-in{left:-6px;top:50%;transform:translateY(-50%);cursor:default}
+.icv-group-port{right:-7px;top:50%;transform:translateY(-50%);width:13px;height:13px;border-color:var(--dsw-alias-brand-primary);cursor:crosshair;z-index:6}
 .icv-resize{position:absolute;right:0;bottom:0;width:16px;height:16px;cursor:nwse-resize;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-border-l2) 50% 100%);border-bottom-right-radius:11px;opacity:.75}
 .icv-resize:hover{opacity:1;background:linear-gradient(135deg, transparent 0 50%, var(--dsw-alias-brand-primary) 50% 100%)}
 .icv-whiteboard{display:flex;flex-direction:column;min-height:0}
@@ -1830,12 +2865,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-crop-rect{position:absolute;border:1px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45);cursor:move;touch-action:none;box-sizing:border-box}
 .icv-crop-handle{position:absolute;width:12px;height:12px;border-radius:2px;background:#fff;border:1px solid rgba(0,0,0,.4);box-sizing:border-box}
 .icv-crop-grid{position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right, rgba(255,255,255,.32) 1px, transparent 1px),linear-gradient(to bottom, rgba(255,255,255,.32) 1px, transparent 1px);background-size:33.333% 33.333%}
-.icv-lightbox-view{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(0,0,0,.28);width:min(1100px,90vw);height:74vh;touch-action:none;cursor:zoom-in}
+.icv-lightbox-float{position:fixed;z-index:85;box-sizing:border-box;display:flex;flex-direction:column;width:min(1040px,calc(100vw - 24px));max-height:92vh;border-radius:12px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);box-shadow:0 18px 60px rgba(0,0,0,.45);overflow:hidden}
+.icv-lightbox-head{cursor:move;user-select:none}
+.icv-lightbox-view{position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;background:rgba(0,0,0,.28);width:100%;flex:1;min-height:0;touch-action:none;cursor:zoom-in}
 .icv-lightbox-view[data-zoomed="true"]{cursor:grab}
 .icv-lightbox-view[data-dragging="true"]{cursor:grabbing}
-.icv-lightbox-img{display:block;max-width:100%;max-height:100%;object-fit:contain;transform-origin:center center;transition:transform .06s linear;will-change:transform;pointer-events:none;user-select:none}
+.icv-lightbox-img{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center center;transition:transform .06s linear;will-change:transform;pointer-events:none;user-select:none}
 .icv-lightbox-view[data-dragging="true"] .icv-lightbox-img{transition:none}
-.icv-lightbox-zoom{position:absolute;right:10px;bottom:10px;display:flex;align-items:center;gap:2px;padding:3px;border-radius:8px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);opacity:.92}
+.icv-lightbox-resize{position:absolute;width:16px;height:16px;z-index:6;opacity:.65}
+.icv-lightbox-resize:hover{opacity:1}
+.icv-lightbox-resize-nw{left:0;top:0;cursor:nwse-resize;background:linear-gradient(135deg,var(--dsw-alias-brand-primary) 0 28%,transparent 28%)}
+.icv-lightbox-resize-ne{right:0;top:0;cursor:nesw-resize;background:linear-gradient(225deg,var(--dsw-alias-brand-primary) 0 28%,transparent 28%)}
+.icv-lightbox-resize-sw{left:0;bottom:0;cursor:nesw-resize;background:linear-gradient(45deg,var(--dsw-alias-brand-primary) 0 28%,transparent 28%)}
+.icv-lightbox-resize-se{right:0;bottom:0;cursor:nwse-resize;background:linear-gradient(315deg,var(--dsw-alias-brand-primary) 0 28%,transparent 28%)}
+.icv-lightbox-resize-n{left:16px;right:16px;top:0;height:6px;width:auto;cursor:ns-resize;background:transparent}
+.icv-lightbox-resize-s{left:16px;right:16px;bottom:0;height:6px;width:auto;cursor:ns-resize;background:transparent}
+.icv-lightbox-resize-e{top:16px;bottom:16px;right:0;width:6px;height:auto;cursor:ew-resize;background:transparent}
+.icv-lightbox-resize-w{top:16px;bottom:16px;left:0;width:6px;height:auto;cursor:ew-resize;background:transparent}
+.icv-lightbox-zoom-side{position:absolute;right:12px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 4px;border-radius:999px;border:1px solid var(--dsw-alias-border-l1);background:var(--dsw-alias-bg-layer-1);opacity:.92;z-index:2}
+.icv-lightbox-zoom-label{font-size:10px;color:var(--dsw-alias-label-secondary);letter-spacing:.05em}
+.icv-lightbox-zoom-slider{writing-mode:vertical-lr;direction:rtl;width:22px;height:190px;margin:0;accent-color:var(--dsw-alias-brand-primary);cursor:pointer}
+.icv-lightbox-zoom-pct{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:10px;color:var(--dsw-alias-label-secondary)}
+.icv-dual-exit{position:fixed;left:50%;bottom:24px;z-index:130;display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 16px;border:1px solid var(--dsw-alias-border-l2);border-radius:999px;background:var(--dsw-alias-bg-overlay);color:var(--dsw-alias-label-primary);font:inherit;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 4px 18px rgba(0,0,0,.35);transform:translateX(-50%);white-space:nowrap}
+.icv-dual-exit:hover{border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-brand-primary)}
 .icv-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .icv-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--dsw-alias-label-secondary)}
 /*
@@ -1877,6 +2929,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 .icv-expanded .icv-prompt{min-height:220px;max-height:52vh;font-size:14px;line-height:1.7;padding:14px}
 .icv-expanded .icv-controls{padding:10px 14px}
 .icv-wb-max{width:min(1200px,96vw);max-width:96vw}
+.icv-folder-state{font-size:12px;line-height:1.6;color:var(--dsw-alias-label-primary);overflow-wrap:anywhere}
+.icv-folder-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 `
 
     /* ------------------------------------------------------------------ *
@@ -1897,9 +2951,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       link: 'M10 13a4 4 0 0 0 5.7 0l2.3-2.3a4 4 0 0 0-5.7-5.7L11 6.3M14 11a4 4 0 0 0-5.7 0L6 13.3a4 4 0 0 0 5.7 5.7l1.3-1.3',
       chevronLeft: 'M15 6l-6 6 6 6',
       chevronRight: 'M9 6l6 6-6 6',
+      arrowRight: 'M4 12h15m0 0-5-5m5 5-5 5',
       import: 'M12 15V4m0 0 4 4m-4-4-4 4M4 18v1a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-1',
       text: 'M5 6h14M5 6v2M19 6v2M12 6v13M9 19h6',
       file: 'M14 3H5v18h14V8l-5-5v5h5M9 12h6M9 16h6',
+      folder: 'M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z',
       merge: 'M3 5h3c4 0 4 7 8 7h7M3 19h3c4 0 4-7 8-7M17 8l4 4-4 4',
       plus: 'M12 5v14M5 12h14',
       search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM20 20l-3.6-3.6',
@@ -1909,6 +2965,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       palette: 'M12 3a9 9 0 1 0 0 18h1.6a1.8 1.8 0 0 0 1.3-3.1 1.8 1.8 0 0 1 1.3-3.1H19a2 2 0 0 0 2-2A9 9 0 0 0 12 3zM8 9h.01M12 7h.01M16 9h.01M7.5 13.5h.01',
       upscale: 'M9 15L15 9M15 9H10.2M15 9v4.8M4 4h16v16H4z',
       layout: 'M4 4h16v16H4zM4 10h16M10 10v10',
+      dual: 'M4 4h16v16H4zM12 4v16',
       key: 'M14.5 9.5a4 4 0 1 0-3.9 5H12l1.5 1.5L15 14.5l1 1L17.5 14l1-1-2.6-2.6a4 4 0 0 0-1.4-.9z',
       check: 'M4 12.5 9 17.5 20 6.5',
       copy: 'M9 9h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM6 15H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v1',
@@ -1918,6 +2975,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       sun: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM12 2v2.5M12 19.5V22M4.2 4.2 6 6M18 18l1.8 1.8M2 12h2.5M19.5 12H22M4.2 19.8 6 18M18 6l1.8-1.8',
       moon: 'M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z',
       refresh: 'M20 12a8 8 0 1 1-2.4-5.7M20 3v4.8h-4.8',
+      lock: 'M6 10V7a6 6 0 0 1 12 0v3M5 10h14v10H5zM12 14v2',
+      unlock: 'M6 10V7a6 6 0 0 1 11.3-2.8M5 10h14v10H5zM12 14v2',
+      eye: 'M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6zM12 9.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2z',
+      eyeOff: 'M3 3l18 18M10.6 10.6a2.6 2.6 0 0 0 3.8 3.8M9.9 4.3A10.9 10.9 0 0 1 12 4c6 0 9.5 8 9.5 8a19.4 19.4 0 0 1-3 4.4M6.6 6.6C3.7 8.4 2.5 12 2.5 12s3.5 8 9.5 8c1.5 0 2.8-.4 4-1',
       collapseLeft: 'M15 5l-7 7 7 7M4 4v16',
       collapseRight: 'M9 5l7 7-7 7M20 4v16',
       pen: 'M4 20l4-1 9-9a2.1 2.1 0 0 0-3-3l-9 9-1 4zM14.5 6.5l3 3',
@@ -1931,6 +2992,27 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       pngExport: 'M12 4v12M7 9l5-5 5 5M4 20h16',
       grid: 'M4 4h16v16H4zM9.3 4v16M14.6 4v16M4 9.3h16M4 14.6h16',
       pointer: 'M5 3l14 8-6 1.5L10 20z',
+    }
+
+    function HeaderLogo({ t }) {
+      return h(
+        'span',
+        { className: 'icv-bar-logo-wrap' },
+        h('img', {
+          className: 'icv-bar-logo icv-bar-logo-light',
+          src: LOGO_SQUARE_LIGHT,
+          alt: t('panel.title'),
+          'data-tip': t('panel.title'),
+          draggable: false,
+        }),
+        h('img', {
+          className: 'icv-bar-logo icv-bar-logo-dark',
+          src: LOGO_SQUARE_DARK,
+          alt: t('panel.title'),
+          'data-tip': t('panel.title'),
+          draggable: false,
+        }),
+      )
     }
 
     function Icon({ name, size }) {
@@ -1973,11 +3055,13 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       )
     }
 
-    function GroupFrame({ group, bounds, selected, onSelect, onMove, onRename, onUngroup, stageRef, t }) {
+    const GROUP_COLOR_CHOICES = ['', '#ef4444', '#f59e0b', '#22c55e', '#14b8a6', '#3b82f6', '#8b5cf6', '#ec4899']
+
+    function GroupFrame({ group, bounds, selected, onSelect, onMove, onRename, onUngroup, onColor, onLinkStart, stageRef, t }) {
       const [draft, setDraft] = useState(null)
       const cancelled = useRef(false)
       return h('div', {
-        className: 'icv-group', style: bounds, 'data-selected': selected, 'data-group-id': group.id,
+        className: 'icv-group', style: { ...bounds, '--icv-group-color': group.color || 'var(--dsw-alias-brand-primary)' }, 'data-selected': selected, 'data-group-id': group.id,
       }, h('div', {
         className: 'icv-group-head', title: t('group.move'),
         onPointerDown: event => {
@@ -2010,15 +3094,225 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         },
       }),
       h('span', { className: 'icv-chip' }, group.nodeIds.length),
+      selected
+        ? h(
+            'div',
+            { className: 'icv-group-colors', role: 'group', 'aria-label': t('group.color'), onPointerDown: event => event.stopPropagation() },
+            GROUP_COLOR_CHOICES.map(color => h('button', {
+              key: color || 'default',
+              type: 'button',
+              className: `icv-group-color${color ? '' : ' icv-group-color-default'}`,
+              style: color ? { background: color } : undefined,
+              'aria-pressed': (group.color || '') === color,
+              'aria-label': color ? `${t('group.color')} ${color}` : t('group.colorDefault'),
+              title: color ? `${t('group.color')} ${color}` : t('group.colorDefault'),
+              onClick: () => onColor(group.id, color),
+            })),
+          )
+        : null,
       h(Button, { ghost: true, small: true, onClick: () => onUngroup(group.id) }, t('group.ungroup')),
-      ))
+      ),
+      h('div', {
+        className: 'icv-port icv-group-port',
+        'data-group-port': group.id,
+        title: t('group.link'),
+        'aria-label': t('group.link'),
+        onPointerDown: (event) => onLinkStart?.(event, group, bounds),
+      }),
+      )
     }
 
     function IconButton({ name, title, onClick, disabled }) {
       return h(
         'button',
-        { type: 'button', className: 'icv-icon-btn', title, 'aria-label': title, onClick, disabled },
+        { type: 'button', className: 'icv-icon-btn', 'data-tip': title, 'aria-label': title, onClick, disabled },
         h(Icon, { name }),
+      )
+    }
+
+    function BarIconButton({ name, title, onClick, disabled }) {
+      return h(
+        'button',
+        { type: 'button', className: 'icv-bar-icon', 'data-tip': title, 'aria-label': title, onClick, disabled },
+        h(Icon, { name }),
+      )
+    }
+
+    /**
+     * Fast Chinese tooltips.
+     *
+     * Native `title` tooltips wait ~1s before showing, which makes the
+     * icon-only toolbar feel unlabeled. Any element with `data-tip` (or a
+     * plain `title`) gets the same text in a small floating bubble after 40ms.
+     * A temporary removal of `title` suppresses the browser's own tooltip.
+     */
+    function FastTooltip() {
+      const [tip, setTip] = useState(null)
+      const nodeRef = useRef(null)
+      useEffect(() => {
+        let timer = null
+        let hovered = null
+        let active = null
+        const cancel = () => {
+          if (timer !== null) {
+            clearTimeout(timer)
+            timer = null
+          }
+        }
+        const restore = () => {
+          if (active !== null) {
+            const saved = active.getAttribute('data-tip-title')
+            if (saved !== null) {
+              active.removeAttribute('data-tip-title')
+              if (!active.hasAttribute('title')) active.setAttribute('title', saved)
+            }
+            active = null
+          }
+        }
+        const hide = () => {
+          cancel()
+          restore()
+          setTip(null)
+        }
+        const show = (target) => {
+          const text = target.getAttribute('data-tip') || target.getAttribute('title') || ''
+          if (text.trim() === '') return
+          if (target.hasAttribute('title')) {
+            target.setAttribute('data-tip-title', target.getAttribute('title'))
+            target.removeAttribute('title')
+          }
+          active = target
+          const rect = target.getBoundingClientRect()
+          setTip({ text, left: rect.left + rect.width / 2, below: rect.bottom + 7, above: rect.top - 7 })
+        }
+        const find = (event) => {
+          const target = event.target
+          if (target === null || typeof target.closest !== 'function') return null
+          return target.closest('[data-tip], [title]')
+        }
+        const onOver = (event) => {
+          const target = find(event)
+          if (target === null || target === hovered) return
+          if (event.type === 'focusin' && typeof target.matches === 'function' && target.matches('input, textarea, select, [contenteditable="true"]')) return
+          hide()
+          hovered = target
+          timer = setTimeout(() => {
+            timer = null
+            if (hovered === target) show(target)
+          }, 40)
+        }
+        const onOut = (event) => {
+          if (hovered === null) return
+          const next = event.relatedTarget
+          if (next !== null && typeof hovered.contains === 'function' && hovered.contains(next)) return
+          hovered = null
+          hide()
+        }
+        document.addEventListener('pointerover', onOver, true)
+        document.addEventListener('pointerout', onOut, true)
+        document.addEventListener('focusin', onOver, true)
+        document.addEventListener('focusout', onOut, true)
+        document.addEventListener('pointerdown', hide, true)
+        window.addEventListener('scroll', hide, true)
+        window.addEventListener('blur', hide)
+        return () => {
+          if (timer !== null) clearTimeout(timer)
+          restore()
+          document.removeEventListener('pointerover', onOver, true)
+          document.removeEventListener('pointerout', onOut, true)
+          document.removeEventListener('focusin', onOver, true)
+          document.removeEventListener('focusout', onOut, true)
+          document.removeEventListener('pointerdown', hide, true)
+          window.removeEventListener('scroll', hide, true)
+          window.removeEventListener('blur', hide)
+        }
+      }, [])
+      React.useLayoutEffect(() => {
+        if (tip === null) return
+        const node = nodeRef.current
+        if (node === null) return
+        const box = node.getBoundingClientRect()
+        const half = box.width / 2
+        const left = Math.max(6 + half, Math.min(window.innerWidth - 6 - half, tip.left))
+        let top = tip.below
+        if (top + box.height > window.innerHeight - 6) top = Math.max(6, tip.above - box.height)
+        node.style.left = `${String(Math.round(left - half))}px`
+        node.style.top = `${String(Math.round(top))}px`
+      }, [tip])
+      if (tip === null) return null
+      const node = h('div', { ref: nodeRef, className: 'icv-tip', role: 'tooltip' }, tip.text)
+      return typeof ReactDOM?.createPortal === 'function' ? ReactDOM.createPortal(node, document.body) : node
+    }
+
+    function GoldLockIcon({ open, label }) {
+      const gold = '#c9961f'
+      const shackle = open
+        ? 'M13 9V6.2a3.2 3.2 0 0 1 6.1-1.5'
+        : 'M6.5 9V6.1a4.4 4.4 0 0 1 8.8 0V9'
+      return h(
+        'svg',
+        {
+          className: 'icv-vip-lock',
+          width: 18,
+          height: 17,
+          viewBox: '0 0 22 20',
+          role: 'img',
+          'aria-label': label,
+          'data-lock': open ? 'unlocked' : 'locked',
+        },
+        h('title', null, label),
+        h('path', { d: shackle, fill: 'none', stroke: gold, strokeWidth: 1.9, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+        h('rect', { x: 4, y: 8.8, width: 14, height: 9.4, rx: 2, fill: 'none', stroke: gold, strokeWidth: 1.9 }),
+        h('circle', { cx: 11, cy: 13.2, r: 1.3, fill: gold }),
+      )
+    }
+
+    function VipConfirmButton({ label, onClick, disabled }) {
+      return h(
+        'button',
+        {
+          type: 'button',
+          className: 'icv-vip-confirm',
+          title: label,
+          'aria-label': label,
+          'data-vip-confirm': 'true',
+          disabled,
+          onClick,
+        },
+        h(
+          'svg',
+          { width: 46, height: 28, viewBox: '0 0 46 28', 'aria-hidden': true, focusable: 'false', style: { display: 'block' } },
+          h(
+            'defs',
+            null,
+            h(
+              'mask',
+              { id: 'icvVipConfirmCut', x: '0', y: '0', width: '46', height: '28', maskUnits: 'userSpaceOnUse' },
+              h('rect', { width: 46, height: 28, fill: '#ffffff' }),
+              h(
+                'text',
+                {
+                  x: 23,
+                  y: 17.4,
+                  textAnchor: 'middle',
+                  fill: '#000000',
+                  fontFamily: '"PingFang SC", "苹方-简", "Microsoft YaHei", sans-serif',
+                  fontSize: 13.5,
+                  fontWeight: 700,
+                  letterSpacing: '.3',
+                },
+                label,
+              ),
+            ),
+          ),
+          h(
+            'g',
+            { mask: 'url(#icvVipConfirmCut)' },
+            h('rect', { x: 0, y: 3, width: 46, height: 25, rx: 7, fill: '#8e5904' }),
+            h('rect', { x: 0, y: 0, width: 46, height: 25, rx: 7, fill: '#d7a01c' }),
+            h('rect', { x: 0.5, y: 0.5, width: 45, height: 24, rx: 6.5, fill: 'none', stroke: '#ffe6a5', strokeOpacity: '.5', strokeWidth: 1 }),
+          ),
+        ),
       )
     }
 
@@ -2193,11 +3487,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        */
       const downloadSelected = async (list) => {
         const targets = list ?? selectedAssets()
-        for (let index = 0; index < targets.length; index += 1) {
-          downloadAsset(targets[index].id)
-          if (index < targets.length - 1) await new Promise((resolve) => setTimeout(resolve, 350))
+        try {
+          for (let index = 0; index < targets.length; index += 1) {
+            await downloadAsset(targets[index].id)
+            if (index < targets.length - 1) await new Promise((resolve) => setTimeout(resolve, 350))
+          }
+          onNotice?.(`${t('library.savedBatch')} ${String(targets.length)}`)
+        } catch (caught) {
+          onNotice?.(`${t('library.saveFailed')}：${errText(caught)}`)
         }
-        onNotice?.(`${t('library.savedBatch')} ${String(targets.length)}`)
       }
 
       /* Delete with an explicit id list, so the menu can act on one picture
@@ -2250,7 +3548,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               )
             },
           },
-          {
+          ...(window.GeasyHost === undefined ? [{
             key: 'copyLink',
             label: t('action.copyLink'),
             icon: 'link',
@@ -2259,7 +3557,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onNotice?.(ok ? t('notice.copied') : t('notice.copyFailed')),
               )
             },
-          },
+          }] : []),
           {
             key: 'insert',
             label: t('library.insert'),
@@ -2344,6 +3642,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             'div',
             { className: 'icv-modal-foot' },
             h('span', { className: 'icv-lib-hint' }, t('library.hint')),
+            h(IconButton, {
+              name: 'folder',
+              title: t('library.openFolder'),
+              onClick: () => {
+                void window.GeasyFiles?.revealDirectory?.().catch((caught) => {
+                  onNotice?.(`${t('library.openFolderFailed')}：${errText(caught)}`)
+                })
+              },
+            }),
             h('div', { className: 'icv-spacer' }),
             h(Button, { ghost: true, disabled: picked.length === 0 || deleting, onClick: () => void downloadSelected() }, t('library.saveBatch')),
             h(Button, { ghost: true, danger: true, disabled: picked.length === 0 || deleting, onClick: () => void deleteSelected() }, t('library.delete')),
@@ -2392,8 +3699,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ),
       )
     }
-    function Lightbox({ node, t, onClose, onCrop, onGrid, onUseAsReference, onAnnotate }) {
-      const src = assetUrl(node.assetId)
+    function dualPreviewRect(slot, areaRef) {
+      const raw = areaRef?.current?.getBoundingClientRect?.()
+      const area = raw !== undefined && raw !== null && raw.width > 0 && raw.height > 0
+        ? { left: raw.left, top: raw.top, width: raw.width, height: raw.height }
+        : { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+      const half = Math.floor(area.width / 2)
+      return slot === 'left'
+        ? { x: area.left, y: area.top, w: half, h: area.height }
+        : { x: area.left + half, y: area.top, w: area.width - half, h: area.height }
+    }
+
+    function Lightbox({ item, offsetIndex = 0, t, onClose, onCrop, onGrid, onAnnotate, onNotice, onDual, onExitDual, dualActive = false, dualAreaRef, previewCount = 1, splitToken = 0, dualSlot = null }) {
+      const first = item
       const viewportRef = useRef(null)
       const [zoom, setZoom] = useState(1)
       const [offset, setOffset] = useState({ x: 0, y: 0 })
@@ -2401,10 +3719,117 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const viewRef = useRef({ zoom: 1, offset: { x: 0, y: 0 } })
       viewRef.current = { zoom, offset }
       const [menu, setMenu] = useState(null)
+      const [maximized, setMaximized] = useState(false)
+      const [arrangedSlot, setArrangedSlot] = useState(null)
+      const lastSplitToken = useRef(Number(splitToken) || 0)
+      const beforeDualRect = useRef(null)
+      const [rect, setRect] = useState(() => {
+        const w = Math.min(1040, window.innerWidth - 24)
+        const h = Math.min(760, window.innerHeight - 80)
+        const step = ((Number(offsetIndex) || 0) % 8) * 24
+        return {
+          x: Math.min(Math.max(12, Math.round((window.innerWidth - w) / 2) + step), Math.max(0, window.innerWidth - 120)),
+          y: Math.min(64 + step, Math.max(0, window.innerHeight - 80)),
+          w,
+          h,
+        }
+      })
+
+      useEffect(() => {
+        if (splitToken === lastSplitToken.current) return
+        lastSplitToken.current = splitToken
+        if (dualSlot === null) return
+        beforeDualRect.current = rect
+        setMaximized(false)
+        setArrangedSlot(dualSlot)
+        setRect(dualPreviewRect(dualSlot, dualAreaRef))
+      }, [splitToken, dualSlot, dualAreaRef])
+
+      useEffect(() => {
+        if (dualActive || arrangedSlot === null) return
+        setArrangedSlot(null)
+        if (beforeDualRect.current !== null) {
+          setRect(beforeDualRect.current)
+          beforeDualRect.current = null
+        }
+      }, [dualActive, arrangedSlot])
+
+      useEffect(() => {
+        if (arrangedSlot === null) return undefined
+        const onWindowResize = () => setRect(dualPreviewRect(arrangedSlot, dualAreaRef))
+        window.addEventListener('resize', onWindowResize)
+        return () => window.removeEventListener('resize', onWindowResize)
+      }, [arrangedSlot, dualAreaRef])
+
+      useEffect(() => {
+        if (previewCount !== 2 && arrangedSlot !== null) setArrangedSlot(null)
+      }, [previewCount, arrangedSlot])
 
       const reset = () => {
         setZoom(1)
         setOffset({ x: 0, y: 0 })
+      }
+
+      const beginWindowDrag = (event) => {
+        if (maximized || event.button !== 0 || event.target.closest?.('button, input, a')) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (arrangedSlot !== null) onExitDual?.()
+        setArrangedSlot(null)
+        const startX = event.clientX
+        const startY = event.clientY
+        const origin = rect
+        const move = (moveEvent) => {
+          setRect((current) => ({
+            ...current,
+            x: Math.max(0, Math.min(window.innerWidth - 60, origin.x + moveEvent.clientX - startX)),
+            y: Math.max(0, Math.min(window.innerHeight - 40, origin.y + moveEvent.clientY - startY)),
+          }))
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
+      }
+
+      const beginResize = (event, direction) => {
+        if (maximized || event.button !== 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (arrangedSlot !== null) onExitDual?.()
+        setArrangedSlot(null)
+        const startX = event.clientX
+        const startY = event.clientY
+        const origin = rect
+        const east = direction.includes('e')
+        const west = direction.includes('w')
+        const south = direction.includes('s')
+        const north = direction.includes('n')
+        const move = (moveEvent) => {
+          const dx = moveEvent.clientX - startX
+          const dy = moveEvent.clientY - startY
+          let left = origin.x
+          let top = origin.y
+          let right = origin.x + origin.w
+          let bottom = origin.y + origin.h
+          if (west) left = clamp(origin.x + dx, 0, right - 320)
+          if (east) right = clamp(right + dx, left + 320, window.innerWidth)
+          if (north) top = clamp(origin.y + dy, 0, bottom - 240)
+          if (south) bottom = clamp(bottom + dy, top + 240, window.innerHeight)
+          setRect({ x: left, y: top, w: right - left, h: bottom - top })
+        }
+        const up = () => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          window.removeEventListener('pointercancel', up)
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+        window.addEventListener('pointercancel', up)
       }
 
       useEffect(() => {
@@ -2412,18 +3837,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (viewport === null) return
         const onWheel = (event) => {
           event.preventDefault()
-          const rect = viewport.getBoundingClientRect()
-          const px = event.clientX - rect.left
-          const py = event.clientY - rect.top
+          const box = viewport.getBoundingClientRect()
+          const px = event.clientX - box.left
+          const py = event.clientY - box.top
           const current = viewRef.current
           const factor = Math.exp(-event.deltaY * 0.0018)
           const next = clamp(current.zoom * factor, LIGHTBOX_MIN_ZOOM, LIGHTBOX_MAX_ZOOM)
           if (Math.abs(next - current.zoom) < 1e-4) return
-          // Keep the point under the cursor fixed: the offset is measured from the
-          // viewport centre, so scale it by the same ratio as the zoom.
           const ratio = next / current.zoom
-          const offsetX = (current.offset.x - (px - rect.width / 2)) * ratio + (px - rect.width / 2)
-          const offsetY = (current.offset.y - (py - rect.height / 2)) * ratio + (py - rect.height / 2)
+          const offsetX = (current.offset.x - (px - box.width / 2)) * ratio + (px - box.width / 2)
+          const offsetY = (current.offset.y - (py - box.height / 2)) * ratio + (py - box.height / 2)
           setZoom(next)
           setOffset({ x: offsetX, y: offsetY })
         }
@@ -2448,6 +3871,21 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
       }, [menu])
 
+      useEffect(() => {
+        const onKey = (event) => {
+          if (event.key !== 'Escape' || isEditor(event.target)) return
+          if (menu !== null) {
+            setMenu(null)
+            return
+          }
+          event.preventDefault()
+          event.stopPropagation()
+          onClose()
+        }
+        window.addEventListener('keydown', onKey, true)
+        return () => window.removeEventListener('keydown', onKey, true)
+      }, [menu, onClose])
+
       const beginPan = (event) => {
         if (event.button !== 0 || zoom <= 1) return
         event.preventDefault()
@@ -2470,96 +3908,129 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       const download = async () => {
         try {
-          const response = await fetch(src)
-          const blob = await response.blob()
-          const url = URL.createObjectURL(blob)
-          const anchor = document.createElement('a')
-          anchor.href = url
-          anchor.download = node.assetId
-          anchor.click()
-          setTimeout(() => URL.revokeObjectURL(url), 4000)
-        } catch {
-          window.open(src, '_blank')
+          await downloadAsset(first.assetId)
+        } catch (caught) {
+          console.warn('[Geasy canvas] 保存图片失败：', caught)
         }
       }
 
+      const copyImage = async () => {
+        const outcome = await copyAssetImage(first.assetId)
+        onNotice?.(outcome === 'copied' ? t('notice.copied') : t('notice.copyFailed'))
+      }
+
       return h(
-        Overlay,
-        { label: t('action.preview'), onClose },
+        'div',
+        {
+          className: 'icv-lightbox-float',
+          'data-maximized': maximized ? 'true' : 'false',
+          role: 'dialog',
+          'aria-label': t('action.preview'),
+          style: maximized
+            ? { left: 0, top: 0, width: '100vw', height: '100vh', maxHeight: '100vh', borderRadius: 0 }
+            : {
+                left: `${String(rect.x)}px`,
+                top: `${String(rect.y)}px`,
+                width: `${String(rect.w)}px`,
+                height: `${String(rect.h)}px`,
+                maxHeight: '100vh',
+                ...(arrangedSlot === null ? {} : { borderRadius: 0 }),
+              },
+          onPointerDown: (event) => event.stopPropagation(),
+        },
         h(
           'div',
-          { className: 'icv-modal' },
-          h(
-            'div',
-            { className: 'icv-modal-head' },
-            h(Icon, { name: 'image' }),
-            h('span', null, t('action.preview')),
-            h('div', { className: 'icv-spacer' }),
-            h('span', { className: 'icv-mono' }, `${String(node.width ?? '?')} × ${String(node.height ?? '?')}`),
-            h(IconButton, { name: 'close', title: t('action.close'), onClick: onClose }),
-          ),
+          { className: 'icv-modal-head icv-lightbox-head', onPointerDown: beginWindowDrag },
+          h(Icon, { name: 'image' }),
+          h('span', null, t('action.preview')),
+          h('div', { className: 'icv-spacer' }),
+          h('span', { className: 'icv-mono' }, `${String(first.width ?? '?')} × ${String(first.height ?? '?')}`),
+          h(IconButton, {
+            name: maximized ? 'collapseRight' : 'expand',
+            title: maximized ? t('preview.restore') : t('preview.maximize'),
+            onClick: () => {
+              if (arrangedSlot !== null) onExitDual?.()
+              setArrangedSlot(null)
+              setMaximized((value) => !value)
+            },
+          }),
+          h(IconButton, { name: 'close', title: t('action.close'), onClick: onClose }),
+        ),
+        h(
+          'div',
+          {
+            ref: viewportRef,
+            className: 'icv-lightbox-view',
+            'data-zoomed': zoom > 1 ? 'true' : 'false',
+            'data-dragging': dragging ? 'true' : 'false',
+            onPointerDown: beginPan,
+            onDoubleClick: reset,
+            onContextMenu: (event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              setMenu({ x: Math.min(event.clientX, window.innerWidth - 214), y: Math.min(event.clientY, window.innerHeight - 60) })
+            },
+            title: t('preview.zoomHint'),
+          },
+          h('img', {
+            className: 'icv-lightbox-img',
+            src: assetUrl(first.assetId),
+            alt: '',
+            draggable: false,
+            style: { transform: `translate(${String(offset.x)}px, ${String(offset.y)}px) scale(${String(zoom)})` },
+          }),
           h(
             'div',
             {
-              ref: viewportRef,
-              className: 'icv-lightbox-view',
-              'data-zoomed': zoom > 1 ? 'true' : 'false',
-              'data-dragging': dragging ? 'true' : 'false',
-              onPointerDown: beginPan,
-              onDoubleClick: reset,
-              onContextMenu: (event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                setMenu({ x: Math.min(event.clientX, window.innerWidth - 214), y: Math.min(event.clientY, window.innerHeight - 60) })
-              },
-              title: t('preview.zoomHint'),
+              className: 'icv-lightbox-zoom-side',
+              onPointerDown: (event) => event.stopPropagation(),
+              onDoubleClick: (event) => event.stopPropagation(),
             },
-            h('img', {
-              className: 'icv-lightbox-img',
-              src,
-              alt: '',
-              draggable: false,
-              style: { transform: `translate(${String(offset.x)}px, ${String(offset.y)}px) scale(${String(zoom)})` },
+            h('span', { className: 'icv-lightbox-zoom-label' }, t('preview.zoom')),
+            h('input', {
+              type: 'range',
+              className: 'icv-lightbox-zoom-slider',
+              min: String(LIGHTBOX_MIN_ZOOM * 100),
+              max: String(LIGHTBOX_MAX_ZOOM * 100),
+              step: '1',
+              value: String(Math.round(zoom * 100)),
+              'aria-label': t('preview.zoom'),
+              'aria-valuetext': `${String(Math.round(zoom * 100))}%`,
+              title: t('preview.zoomSliderHint'),
+              onChange: (event) => setZoom(clamp(Number(event.target.value) / 100, LIGHTBOX_MIN_ZOOM, LIGHTBOX_MAX_ZOOM)),
             }),
-            h(
-              'div',
-              { className: 'icv-lightbox-zoom', onPointerDown: (event) => event.stopPropagation() },
-              h(IconButton, {
-                name: 'zoomOut',
-                title: t('preview.zoomOut'),
-                onClick: () => setZoom((value) => clamp(value / 1.4, LIGHTBOX_MIN_ZOOM, LIGHTBOX_MAX_ZOOM)),
-              }),
-              h(
-                'button',
-                {
-                  type: 'button',
-                  className: 'icv-btn icv-btn-ghost',
-                  style: { height: '26px', padding: '0 8px', fontSize: '11px', minWidth: '56px' },
-                  title: t('preview.reset'),
-                  onClick: reset,
-                },
-                `${String(Math.round(zoom * 100))}%`,
-              ),
-              h(IconButton, {
-                name: 'zoomIn',
-                title: t('preview.zoomIn'),
-                onClick: () => setZoom((value) => clamp(value * 1.4, LIGHTBOX_MIN_ZOOM, LIGHTBOX_MAX_ZOOM)),
-              }),
-            ),
-          ),
-          h(
-            'div',
-            { className: 'icv-modal-foot' },
-            h(Button, { icon: 'save', onClick: download }, t('action.download')),
-            h(Button, { icon: 'crop', onClick: () => onCrop(node) }, t('action.crop')),
-            h(Button, { icon: 'grid', onClick: () => onGrid(node) }, t('grid.title')),
-            h(Button, { icon: 'pen', onClick: () => onAnnotate(node) }, t('annotate.title')),
-            h(Button, { icon: 'link', onClick: () => onUseAsReference(node) }, t('action.asReference')),
-            h('div', { className: 'icv-spacer' }),
-            h('span', { className: 'icv-mono' }, t('preview.zoomHint')),
-            h('span', { className: 'icv-mono' }, node.assetId ?? ''),
+            h('span', { className: 'icv-lightbox-zoom-pct' }, `${String(Math.round(zoom * 100))}%`),
           ),
         ),
+        h(
+          'div',
+          { className: 'icv-modal-foot' },
+          h(Button, { icon: 'save', onClick: () => void download() }, t('action.download')),
+          h(Button, { icon: 'crop', onClick: () => onCrop(first) }, t('action.crop')),
+          h(Button, { icon: 'grid', onClick: () => onGrid(first) }, t('grid.title')),
+          h(Button, { icon: 'pen', onClick: () => onAnnotate(first) }, t('annotate.title')),
+          h(Button, {
+            icon: 'dual',
+            disabled: previewCount !== 2,
+            title: previewCount === 2
+              ? (arrangedSlot !== null ? t('preview.exitDual') : t('preview.dual'))
+              : t('preview.dualNeedsTwo'),
+            onClick: arrangedSlot !== null ? onExitDual : onDual,
+          }, arrangedSlot !== null ? t('preview.exitDual') : t('preview.dual')),
+          h('div', { className: 'icv-spacer' }),
+          h('span', { className: 'icv-mono' }, t('preview.zoomHint')),
+          h('span', { className: 'icv-mono' }, first.assetId ?? ''),
+        ),
+        maximized ? null : [
+          h('div', { key: 'n', className: 'icv-lightbox-resize icv-lightbox-resize-n', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'n') }),
+          h('div', { key: 'e', className: 'icv-lightbox-resize icv-lightbox-resize-e', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'e') }),
+          h('div', { key: 's', className: 'icv-lightbox-resize icv-lightbox-resize-s', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 's') }),
+          h('div', { key: 'w', className: 'icv-lightbox-resize icv-lightbox-resize-w', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'w') }),
+          h('div', { key: 'nw', className: 'icv-lightbox-resize icv-lightbox-resize-nw', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'nw') }),
+          h('div', { key: 'ne', className: 'icv-lightbox-resize icv-lightbox-resize-ne', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'ne') }),
+          h('div', { key: 'sw', className: 'icv-lightbox-resize icv-lightbox-resize-sw', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'sw') }),
+          h('div', { key: 'se', className: 'icv-lightbox-resize icv-lightbox-resize-se', title: t('preview.resize'), onPointerDown: (event) => beginResize(event, 'se') }),
+        ],
         menu === null
           ? null
           : h(
@@ -2586,10 +4057,23 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 h(Icon, { name: 'save', size: 14 }),
                 h('span', { style: { flex: 1 } }, t('action.download')),
               ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'menuitem',
+                  className: 'icv-ctxmenu-item',
+                  onClick: () => {
+                    setMenu(null)
+                    void copyImage()
+                  },
+                },
+                h(Icon, { name: 'copy', size: 14 }),
+                h('span', { style: { flex: 1 } }, t('action.copy')),
+              ),
             ),
       )
     }
-
     /* ------------------------------------------------------------------ *
      * Annotation
      * ------------------------------------------------------------------ */
@@ -2944,15 +4428,23 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (image.complete && image.naturalWidth > 0) setReady(true)
       }, [])
 
-      /** Delete or Backspace removes the picked mark. */
+      /** Delete/Backspace removes the picked mark; Ctrl+Z undoes the last mark. */
       useEffect(() => {
         const onKey = (event) => {
-          if (typingRef.current !== null || selectedRef.current === null) return
           const target = event.target
           const typing =
             target instanceof HTMLElement &&
             (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-          if (typing) return
+          if (typing || typingRef.current !== null) return
+          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'z') {
+            event.preventDefault()
+            event.stopPropagation()
+            setSelected(null)
+            setTyping(null)
+            setItems((list) => list.slice(0, -1))
+            return
+          }
+          if (selectedRef.current === null) return
           if (event.key !== 'Delete' && event.key !== 'Backspace') return
           event.preventDefault()
           event.stopPropagation()
@@ -3243,10 +4735,37 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       ]
       const colors = ['#ff3b30', '#ffcc00', '#34c759', '#0a84ff', '#ffffff', '#000000']
 
+      const selectedItem = selected === null ? null : (items.find((entry) => entry.id === selected) ?? null)
+      const setMarkSize = (value) => {
+        const next = clamp(Math.round(Number(value) || 0), 2, 48)
+        if (selectedRef.current !== null) {
+          const id = selectedRef.current
+          setItems((list) => list.map((entry) => (entry.id === id ? { ...entry, size: next } : entry)))
+        }
+        setSize(next)
+      }
+
+      useEffect(() => {
+        const canvas = canvasRef.current
+        if (canvas === null) return undefined
+        const onWheel = (event) => {
+          if (selectedRef.current === null) return
+          event.preventDefault()
+          const id = selectedRef.current
+          const item = itemsRef.current.find((entry) => entry.id === id)
+          if (item === undefined) return
+          setItems((list) => list.map((entry) => (
+            entry.id === id ? { ...entry, size: clamp((entry.size || 6) + (event.deltaY < 0 ? 1 : -1), 2, 48) } : entry
+          )))
+        }
+        canvas.addEventListener('wheel', onWheel, { passive: false })
+        return () => canvas.removeEventListener('wheel', onWheel)
+      }, [])
+
       /** Where to draw the selection outline, in stage percentages. */
       const outline = (() => {
-        if (selected === null) return null
-        const item = items.find((entry) => entry.id === selected)
+        if (selectedItem === null) return null
+        const item = selectedItem
         if (item === undefined) return null
         const { width, height } = pictureSize()
         if (width === 0 || height === 0) return null
@@ -3433,12 +4952,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             h('input', {
               type: 'range',
               min: '2',
-              max: '24',
-              value: String(size),
+              max: '48',
+              value: String(selectedItem === null ? size : selectedItem.size),
               className: 'icv-annotate-size',
-              title: t('annotate.size'),
-              onChange: (event) => setSize(Number(event.target.value)),
+              title: t('annotate.sizeWheel'),
+              onChange: (event) => setMarkSize(event.target.value),
+              onWheel: (event) => {
+                event.preventDefault()
+                setMarkSize((selectedItem === null ? size : selectedItem.size) + (event.deltaY < 0 ? 1 : -1))
+              },
             }),
+            h('span', { className: 'icv-annotate-size-num' }, String(selectedItem === null ? size : selectedItem.size)),
           ),
           h(
             'div',
@@ -3744,20 +5268,134 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       )
     }
 
+    function VipDialog({ t, onClose, onUnlocked }) {
+      const [password, setPassword] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const inputRef = useRef(null)
+
+      useEffect(() => {
+        const timer = window.setTimeout(() => inputRef.current?.focus(), 0)
+        return () => window.clearTimeout(timer)
+      }, [])
+
+      const submit = async () => {
+        if (busy) return
+        if (password.trim() === '') {
+          setError(t('vip.empty'))
+          inputRef.current?.focus()
+          return
+        }
+        setBusy(true)
+        setError('')
+        try {
+          const answer = await requestJson('/vip', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ password }),
+          })
+          if (answer?.unlocked === true) {
+            setPassword('')
+            onUnlocked()
+            return
+          }
+          setError(t('vip.wrong'))
+          inputRef.current?.focus()
+          inputRef.current?.select?.()
+        } catch (caught) {
+          setError(errText(caught))
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      return h(
+        Overlay,
+        { label: t('vip.title'), onClose },
+        h(
+          'div',
+          { className: 'icv-modal icv-vip-modal' },
+          h(
+            'div',
+            { className: 'icv-modal-head' },
+            h('span', { className: 'icv-vip-ink', style: { fontSize: '18px', lineHeight: 1.2 } }, 'VIP'),
+            h('div', { className: 'icv-spacer' }),
+            h(IconButton, { name: 'close', title: t('action.close'), onClick: onClose }),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-body' },
+            h(
+              'div',
+              { className: 'icv-vip-field' },
+              h('label', { htmlFor: 'icv-vip-password', className: 'icv-vip-label' }, t('vip.passwordLabel')),
+              h(
+                'div',
+                { className: 'icv-vip-shell' },
+                h('input', {
+                  ref: inputRef,
+                  id: 'icv-vip-password',
+                  className: 'icv-vip-input',
+                  type: 'password',
+                  value: password,
+                  placeholder: t('vip.placeholder'),
+                  autoComplete: 'off',
+                  autoCapitalize: 'off',
+                  autoCorrect: 'off',
+                  spellCheck: false,
+                  disabled: busy,
+                  onChange: (event) => {
+                    setPassword(event.target.value)
+                    if (error !== '') setError('')
+                  },
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      void submit()
+                    }
+                  },
+                }),
+              ),
+              error === '' ? null : h('span', { className: 'icv-chip icv-chip-error', role: 'alert' }, error),
+            ),
+          ),
+          h(
+            'div',
+            { className: 'icv-modal-foot' },
+            h('div', { className: 'icv-spacer' }),
+            h(Button, { ghost: true, onClick: onClose }, t('action.cancel')),
+            h(VipConfirmButton, { label: t('vip.confirm'), disabled: busy, onClick: () => void submit() }),
+          ),
+        ),
+      )
+    }
+
     /* ------------------------------------------------------------------ *
      * Settings
      * ------------------------------------------------------------------ */
 
-    function SettingsDialog({ settings, t, onClose, onSaved }) {
+﻿    function SettingsDialog({ settings, t, onClose, onSaved, showPrices, onTogglePrices }) {
       const [baseUrl, setBaseUrl] = useState(settings.baseUrl ?? '')
-      const [model, setModel] = useState(settings.model ?? '')
+      const [baseUrlUnlocked, setBaseUrlUnlocked] = useState(false)
       const [apiKey, setApiKey] = useState('')
-      const [defaultSize, setDefaultSize] = useState(defaultSizeKey(settings.defaultSize ?? ''))
+      const [generationQuality, setGenerationQuality] = useState(
+        RESOLUTIONS.includes(settings.generationQuality) ? settings.generationQuality : DEFAULT_GENERATION_QUALITY,
+      )
       const [busy, setBusy] = useState(false)
       const [message, setMessage] = useState('')
       const [error, setError] = useState('')
+      const [folderError, setFolderError] = useState('')
+      const [folderBusy, setFolderBusy] = useState(false)
+      const [folderName, setFolderName] = useState(() =>
+        window.GeasyFiles !== undefined ? window.GeasyFiles.state().name : '',
+      )
 
-      const put = async (body) => {
+      useEffect(() => {
+        if (window.GeasyFiles === undefined) return undefined
+        return window.GeasyFiles.subscribe((next) => setFolderName(next.name || ''))
+      }, [])
+
+      const put = async (body, closeAfter = false) => {
         setBusy(true)
         setError('')
         setMessage('')
@@ -3768,12 +5406,29 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             body: JSON.stringify(body),
           })
           setApiKey('')
-          setMessage(t('settings.saved'))
           onSaved(next)
+          if (closeAfter) {
+            onClose()
+          } else {
+            setMessage(t('settings.saved'))
+          }
         } catch (caught) {
           setError(errText(caught))
         } finally {
           setBusy(false)
+        }
+      }
+
+      const chooseFolder = async () => {
+        setFolderError('')
+        setFolderBusy(true)
+        try {
+          await window.GeasyFiles.pickDirectory()
+          await window.GeasyDB.requestPersistence()
+        } catch (caught) {
+          if (caught?.name !== 'AbortError') setFolderError(errText(caught))
+        } finally {
+          setFolderBusy(false)
         }
       }
 
@@ -3782,7 +5437,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         { label: t('settings.title'), onClose },
         h(
           'div',
-          { className: 'icv-modal', style: { width: 'min(520px, 94vw)' } },
+          { className: 'icv-modal', style: { width: 'min(480px, 94vw)' } },
           h(
             'div',
             { className: 'icv-modal-head' },
@@ -3790,9 +5445,31 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             h('span', null, t('settings.title')),
             h('div', { className: 'icv-spacer' }),
             h(
-              'span',
-              { className: `icv-chip ${settings.hasKey ? 'icv-chip-ok' : 'icv-chip-warn'}` },
-              settings.hasKey ? `${t('label.keyConfigured')} ${settings.keyMask ?? ''}` : t('label.keyMissing'),
+              'div',
+              { className: 'icv-settings-status' },
+              h(
+                'span',
+                {
+                  className: `icv-provider-status ${settings.hasKey ? 'is-ok' : 'is-error'}`,
+                  title: settings.hasKey ? t('label.keyConfigured') : t('label.keyMissing'),
+                  'data-provider-status': settings.hasKey ? 'ok' : 'error',
+                },
+                settings.hasKey ? h('span', { className: 'icv-provider-name' }, settings.providerName || 'API') : null,
+                h('span', { className: 'icv-status-dot', 'aria-hidden': true }),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icv-icon-btn icv-price-eye',
+                  title: showPrices ? t('settings.hidePrices') : t('settings.showPrices'),
+                  'aria-label': showPrices ? t('settings.hidePrices') : t('settings.showPrices'),
+                  'aria-pressed': showPrices,
+                  'data-prices-visible': showPrices ? 'true' : 'false',
+                  onClick: () => onTogglePrices?.(),
+                },
+                h(Icon, { name: showPrices ? 'eye' : 'eyeOff' }),
+              ),
             ),
             h(IconButton, { name: 'close', title: t('action.close'), onClick: onClose }),
           ),
@@ -3803,34 +5480,31 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               'div',
               { className: 'icv-field' },
               h('label', { htmlFor: 'icv-base-url' }, t('label.baseUrl')),
-              h('input', {
-                id: 'icv-base-url',
-                className: 'icv-input',
-                value: baseUrl,
-                spellCheck: false,
-                onChange: (event) => setBaseUrl(event.target.value),
-              }),
-              h('span', { className: 'icv-mono' }, t('settings.baseUrlHint')),
-            ),
-            h(
-              'div',
-              { className: 'icv-field' },
-              h('label', { htmlFor: 'icv-model' }, t('label.model')),
-              h('input', {
-                id: 'icv-model',
-                className: 'icv-input',
-                value: model,
-                spellCheck: false,
-                onChange: (event) => setModel(event.target.value),
-              }),
-              h('span', { className: 'icv-mono' }, t('settings.modelHint')),
-              h('span', { className: 'icv-mono' }, t(
-                settings.modelsSource === 'catalog' ? 'settings.modelsFromCatalog'
-                  : settings.modelsSource === 'api' ? 'settings.modelsFromApi'
-                    : settings.modelsSource === 'fallback' ? 'settings.modelsFallback'
-                      : 'settings.modelsNone',
-              )),
-              settings.modelsError ? h('span', { className: 'icv-mono' }, `${t('settings.modelsError')}：${settings.modelsError}`) : null,
+              h(
+                'div',
+                { className: 'icv-input-wrap' },
+                h('input', {
+                  id: 'icv-base-url',
+                  className: 'icv-input',
+                  value: baseUrl,
+                  spellCheck: false,
+                  disabled: !baseUrlUnlocked,
+                  'data-base-url-locked': baseUrlUnlocked ? 'false' : 'true',
+                  onChange: (event) => setBaseUrl(event.target.value),
+                }),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'icv-input-lock',
+                    title: baseUrlUnlocked ? t('settings.lockBaseUrl') : t('settings.unlockBaseUrl'),
+                    'aria-label': baseUrlUnlocked ? t('settings.lockBaseUrl') : t('settings.unlockBaseUrl'),
+                    'aria-pressed': baseUrlUnlocked,
+                    onClick: () => setBaseUrlUnlocked((unlocked) => !unlocked),
+                  },
+                  h(Icon, { name: baseUrlUnlocked ? 'unlock' : 'lock' }),
+                ),
+              ),
             ),
             h(
               'div',
@@ -3845,37 +5519,34 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 autoComplete: 'off',
                 onChange: (event) => setApiKey(event.target.value),
               }),
-              h('span', { className: 'icv-mono' }, t('settings.keyHint')),
-              h('span', { className: 'icv-mono' }, t(
-                settings.hasKey
-                  ? (settings.keySource === 'file' ? 'settings.keyFromFile' : 'settings.keyFromCredentials')
-                  : 'settings.keyNotRead',
-              )),
             ),
             h(
               'div',
               { className: 'icv-field' },
-              h('label', { htmlFor: 'icv-default-size' }, t('label.defaultSize')),
+              h('label', { htmlFor: 'icv-generation-quality' }, t('label.generationQuality')),
               h(
                 'select',
                 {
-                  id: 'icv-default-size',
-                  className: 'icv-input',
-                  value: defaultSize,
-                  onChange: (event) => setDefaultSize(event.target.value),
+                  id: 'icv-generation-quality',
+                  className: 'icv-select',
+                  style: { maxWidth: '100%' },
+                  value: generationQuality,
+                  onChange: (event) => setGenerationQuality(event.target.value),
                 },
-                ...RATIO_OPTIONS.flatMap((ratio) =>
-                  ratio === AUTO_RATIO
-                    ? [h('option', { key: `${AUTO_RATIO}@1K`, value: `${AUTO_RATIO}@1K` }, t('ratio.auto'))]
-                    : RESOLUTIONS.map((resolution) =>
-                        h(
-                          'option',
-                          { key: `${ratio}@${resolution}`, value: `${ratio}@${resolution}` },
-                          `${ratio} · ${resolution}`,
-                        ),
-                      ),
-                ),
+                ...RESOLUTIONS.map((tier) => h('option', { key: tier, value: tier }, tier)),
               ),
+            ),
+            h(
+              'div',
+              { className: 'icv-field' },
+              h('label', null, t('settings.folderTitle')),
+              h(Button, {
+                ghost: true,
+                disabled: folderBusy,
+                onClick: () => void chooseFolder(),
+                title: folderName || '',
+              }, folderName ? `${t('settings.folderChoose')}（${folderName}）` : t('settings.folderChoose')),
+              folderError === '' ? null : h('span', { className: 'icv-chip icv-chip-error' }, folderError),
             ),
           ),
           h(
@@ -3883,8 +5554,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             { className: 'icv-modal-foot' },
             h(Button, {
               ghost: true,
+              onClick: () => window.GeasyShowGuide?.(),
+            }, t('settings.guide')),
+            h(Button, {
+              ghost: true,
               danger: true,
-              onClick: () => put({ baseUrl, model, defaultSize, clearKey: true, apiKey: '' }),
+              onClick: () => put({ baseUrl, clearKey: true, apiKey: '' }),
               disabled: busy || !settings.hasKey,
             }, t('settings.clearKey')),
             h('div', { className: 'icv-spacer' }),
@@ -3898,9 +5573,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 icon: 'save',
                 disabled: busy,
                 onClick: () => {
-                  const body = { baseUrl, model, defaultSize }
+                  const body = { baseUrl, generationQuality }
                   if (apiKey.trim() !== '') body.apiKey = apiKey.trim()
-                  void put(body)
+                  void put(body, true)
                 },
               },
               busy ? t('status.saving') : t('settings.save'),
@@ -3914,12 +5589,32 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Asset actions
      * ------------------------------------------------------------------ */
 
-    /** Trigger a browser download for one stored asset. */
-    function downloadAsset(assetId) {
+    /**
+     * Save one stored picture for the user.
+     *
+     * With a chosen local directory GeasyFiles writes there directly; otherwise
+     * the browser's normal download is used. A directory that disappeared falls
+     * back to a browser download rather than losing the save.
+     */
+    async function downloadAsset(assetId) {
+      const response = await fetch(assetUrl(assetId))
+      if (!response.ok) throw new Error(`HTTP ${String(response.status)}`)
+      const blob = await response.blob()
+      if (window.GeasyFiles !== undefined) {
+        try {
+          return await window.GeasyFiles.saveBlob(assetId, blob, { interactive: true })
+        } catch (error) {
+          console.warn('[Geasy canvas] 写入所选目录失败，改用浏览器下载：', error)
+          window.GeasyFiles.browserDownload(assetId, blob)
+          return { mode: 'download', name: assetId, warned: true }
+        }
+      }
       const anchor = document.createElement('a')
-      anchor.href = assetUrl(assetId)
+      anchor.href = URL.createObjectURL(blob)
       anchor.download = assetId
       anchor.click()
+      setTimeout(() => URL.revokeObjectURL(anchor.href), 4000)
+      return { mode: 'download', name: assetId }
     }
 
     /**
@@ -3938,7 +5633,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
         return 'copied'
       } catch {
-        downloadAsset(assetId)
+        await downloadAsset(assetId)
         return 'downloaded'
       }
     }
@@ -3963,7 +5658,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Fetches run against the content-addressed asset URL, so a menu action
      * never depends on the node still existing when it resolves.
      */
-    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onGrid, onUpscale, onAsReference, onDelete, onNotice }) {
+    function ImageMenu({ x, y, node, t, onClose, onPreview, onCrop, onGrid, onUpscale, onDelete, onNotice }) {
       const menuRef = useRef(null)
       const assetSrc = assetUrl(node.assetId)
 
@@ -3983,11 +5678,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }, [onClose])
 
       const download = () => {
-        const anchorEl = document.createElement('a')
-        anchorEl.href = assetSrc
-        anchorEl.download = node.assetId
-        anchorEl.click()
         onClose()
+        void downloadAsset(node.assetId).catch((error) => onNotice(`${t('error.saveImage')}：${errText(error)}`))
       }
 
       /**
@@ -4005,10 +5697,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           onNotice(t('notice.copied'))
         } catch {
           onNotice(t('notice.copyFailed'))
-          const anchorEl = document.createElement('a')
-          anchorEl.href = assetSrc
-          anchorEl.download = node.assetId
-          anchorEl.click()
+          try {
+            await downloadAsset(node.assetId)
+          } catch {
+            // The notice above already tells the user the copy failed.
+          }
         }
         onClose()
       }
@@ -4027,11 +5720,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         { key: 'preview', label: t('action.preview'), icon: 'image', run: () => onPreview(node) },
         { key: 'download', label: t('action.download'), icon: 'save', run: download },
         { key: 'copyImage', label: t('action.copy'), icon: 'copy', run: copyImage },
-        { key: 'copyLink', label: t('action.copyLink'), icon: 'link', run: copyAddress },
+        ...(window.GeasyHost === undefined ? [{ key: 'copyLink', label: t('action.copyLink'), icon: 'link', run: copyAddress }] : []),
         { key: 'crop', label: t('action.crop'), icon: 'crop', run: () => onCrop(node) },
         { key: 'grid', label: t('grid.title'), icon: 'grid', run: () => onGrid(node) },
         { key: 'upscale', label: t('upscale.title'), icon: 'upscale', run: () => onUpscale(node) },
-        { key: 'ref', label: t('action.asReference'), icon: 'spark', run: () => onAsReference(node) },
         { key: 'delete', label: t('action.delete'), icon: 'close', danger: true, hint: 'Del', run: () => onDelete(node.id) },
       ]
 
@@ -4557,40 +6249,130 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Prompt editor — the inline textarea and its expanded modal twin
      * ------------------------------------------------------------------ */
 
-    /** Controls for a video node: prompt, model, ratio, resolution and duration. */
-    function VideoEditor({ node, t, graph, options, onPatch, onGenerate, busy }) {
+﻿    /** Controls for a video node: prompt, model, ratio, resolution and duration. */
+    /** Controls for a video node: prompt, model, mode, ratio, resolution, duration and price. */
+    function VideoEditor({ node, t, graph, options, references = [], onPatch, onGenerate, busy, showPrices }) {
       const models = Array.isArray(options) ? options : []
       const current = models.find((entry) => entry.value === node.model) ?? models[0] ?? null
       const currentValue = current?.value ?? (node.model ?? '')
       const choices = currentValue !== '' && !models.some((entry) => entry.value === currentValue)
         ? [...models, { value: currentValue, label: `${currentValue} · ${t('option.custom')}` }]
         : models
+      const refs = Array.isArray(references) ? references : []
+      const imageRefs = refs.filter((entry) => entry.isVideo !== true)
+      const videoRefs = refs.filter((entry) => entry.isVideo === true)
+      const [durations, setDurations] = useState({})
+      const videoKey = videoRefs.map((entry) => `${entry.nodeId}:${entry.assetId}:${Number(entry.duration) || 0}`).join('|')
+
+      useEffect(() => {
+        let cancelled = false
+        const known = {}
+        const unknown = []
+        for (const reference of videoRefs) {
+          if (Number(reference.duration) > 0) known[reference.assetId] = Number(reference.duration)
+          else unknown.push(reference)
+        }
+        setDurations(known)
+        const cleanups = []
+        for (const reference of unknown) {
+          const video = document.createElement('video')
+          const cleanup = () => {
+            video.onloadedmetadata = null
+            video.onerror = null
+            video.removeAttribute('src')
+            try { video.load() } catch { /* ignore */ }
+          }
+          const done = () => {
+            if (!cancelled && Number.isFinite(video.duration) && video.duration > 0) {
+              setDurations((currentDurations) => currentDurations[reference.assetId] ? currentDurations : { ...currentDurations, [reference.assetId]: video.duration })
+            }
+            cleanup()
+          }
+          video.preload = 'metadata'
+          video.muted = true
+          video.onloadedmetadata = done
+          video.onerror = done
+          video.src = assetUrl(reference.assetId)
+          cleanups.push(cleanup)
+        }
+        return () => {
+          cancelled = true
+          for (const cleanup of cleanups) cleanup()
+        }
+      }, [videoKey])
+
+      const seedance = current?.supportsVideoModes === true || /^seedance-/u.test(currentValue)
+      const mode = seedance ? videoModeOf(node, refs) : null
+      const frameMode = seedance && (mode === 'first_frame' || mode === 'first_last')
       const resolutions = current?.resolutions?.length ? current.resolutions : ['720p']
       const ratios = current?.ratios?.length ? current.ratios : ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']
       const resolution = resolutions.includes(node.resolution) ? node.resolution : resolutions[0]
-      const ratio = node.ratio === 'auto' || ratios.includes(node.ratio)
-        ? node.ratio
-        : (ratios.includes('16:9') ? '16:9' : ratios[0])
+      const ratio = frameMode
+        ? 'auto'
+        : (node.ratio === 'auto' || ratios.includes(node.ratio)
+            ? node.ratio
+            : (ratios.includes('16:9') ? '16:9' : ratios[0]))
       const durationMin = current?.durationMin ?? 1
       const durationMax = current?.durationMax ?? 15
       const seconds = clamp(Number(node.seconds) || current?.defaultDuration || 5, durationMin, durationMax)
       const linked = graph.linked(node.id)
+
+      let modeIssue = ''
+      let modeHint = ''
+      if (seedance) {
+        modeHint = t(`videoMode.${mode}Hint`)
+        const imageLimit = /^seedance-2[.-]5-/u.test(currentValue) ? 30 : 9
+        if (mode === 'first_frame' && (imageRefs.length < 1 || videoRefs.length > 0)) modeIssue = t('videoMode.needOneImage')
+        else if (mode === 'first_last' && (imageRefs.length < 2 || videoRefs.length > 0)) modeIssue = t('videoMode.needTwoImages')
+        else if (mode === 'reference') {
+          if (refs.length === 0) modeIssue = t('videoMode.needMedia')
+          else if (videoRefs.length > 1) modeIssue = t('videoMode.oneVideo')
+          else if (imageRefs.length > imageLimit) modeIssue = t('videoMode.tooManyImages', { n: String(imageLimit) })
+          else if (videoRefs.length === 1 && !(durations[videoRefs[0].assetId] > 0)) modeIssue = t('videoMode.readingVideo')
+        }
+      }
+
+      const pricedNode = {
+        ...node,
+        videoMode: seedance ? mode : node.videoMode,
+        seconds,
+        resolution,
+        ratio,
+      }
+      const estimate = videoPriceFor(current, currentValue, pricedNode, refs, durations)
+      const actionLabel = hasVideoTitle(node) ? t('action.regenerate') : t('action.generate')
+      const buttonLabel = estimate !== null && modeIssue === ''
+        ? `${estimate.label} ${actionLabel}`
+        : actionLabel
+
       const changeModel = (event) => {
         const value = event.target.value
         const next = models.find((entry) => entry.value === value)
+        const nextMode = next?.supportsVideoModes === true ? videoModeOf(node, refs) : undefined
         onPatch(node.id, {
           model: value,
           resolution: next?.resolutions?.[0] ?? '',
-          ratio: node.ratio === 'auto' || (next?.ratios ?? []).includes(node.ratio) ? node.ratio : '16:9',
+          ratio: nextMode === 'first_frame' || nextMode === 'first_last'
+            ? 'auto'
+            : (node.ratio === 'auto' || (next?.ratios ?? []).includes(node.ratio) ? node.ratio : '16:9'),
           seconds: clamp(Number(node.seconds) || 5, next?.durationMin ?? 1, next?.durationMax ?? 15),
+          videoMode: nextMode,
         })
       }
+      const changeMode = (event) => {
+        const next = event.target.value
+        onPatch(node.id, {
+          videoMode: next,
+          ...(next === 'first_frame' || next === 'first_last' ? { ratio: 'auto' } : {}),
+        })
+      }
+
       return h(
         'div',
         null,
         linked ? h('div', { className: 'icv-linked' },
           h('div', { className: 'icv-text-caption' }, t('text.linked', { n: graph.inputs(node.id).length })),
-          h('textarea', { className: 'icv-text', readOnly: true, value: linked, rows: 2, 'aria-label': t('text.linked', { n: graph.inputs(node.id).length }) }),
+          h('textarea', { className: 'icv-text', readOnly: true, value: linked, rows: 2, 'aria-label': t('text.linked', { n: graph.inputs(node.id).length }), onKeyDown: (event) => event.stopPropagation() }),
         ) : null,
         h(
           'div',
@@ -4617,15 +6399,31 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   className: 'icv-select icv-select-model',
                   value: currentValue,
                   'aria-label': t('label.model'),
+                  title: current ? modelOptionLabel(current, showPrices) : currentValue,
                   onChange: changeModel,
                 },
-                ...choices.map((entry) => h('option', { key: entry.value, value: entry.value }, entry.label)),
+                ...choices.map((entry) => h('option', { key: entry.value, value: entry.value }, modelOptionLabel(entry, showPrices))),
               ),
+          seedance
+            ? h(
+                'select',
+                {
+                  className: 'icv-select',
+                  value: mode,
+                  'aria-label': t('label.videoMode'),
+                  title: modeHint,
+                  onChange: changeMode,
+                },
+                ...VIDEO_MODES.map((value) => h('option', { key: value, value }, t(`videoMode.${value}`))),
+              )
+            : null,
           h(
             'select',
             {
               className: 'icv-select',
               value: ratio,
+              disabled: frameMode,
+              title: frameMode ? modeHint : undefined,
               'aria-label': t('label.ratio'),
               onChange: (event) => onPatch(node.id, { ratio: event.target.value }),
             },
@@ -4657,6 +6455,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             ),
           ),
         ),
+        seedance
+          ? h('div', { className: 'icv-video-mode-hint', 'data-error': modeIssue === '' ? 'false' : 'true' }, modeIssue === '' ? modeHint : modeIssue)
+          : null,
         h(
           'div',
           { className: 'icv-node-foot' },
@@ -4667,22 +6468,21 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             {
               type: 'button',
               className: 'icv-btn icv-btn-primary',
-              disabled: busy,
-              title: t('action.generate'),
+              disabled: busy || modeIssue !== '',
+              title: modeIssue !== '' ? modeIssue : estimate === null ? actionLabel : `${estimate.label} · ${t('videoMode.priceHint')}`,
               onClick: () => onGenerate(node.id),
             },
             busy ? h('span', { className: 'icv-spin' }) : h(Icon, { name: 'spark', size: 14 }),
-            h('span', null, hasVideoTitle(node) ? t('action.regenerate') : t('action.generate')),
+            h('span', null, busy ? t('status.generating') : buttonLabel),
           ),
         ),
       )
     }
-
     function hasVideoTitle(node) {
       return typeof node?.assetId === 'string' && node.assetId !== ''
     }
 
-    function PromptEditor({ node, t, graph, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings }) {
+    function PromptEditor({ node, t, graph, expanded, candidates, onPatch, onReference, onExpand, onGenerate, onPickFragment, busy, hasImage, count, onCount, modelOptions, onOpenSettings, vipUnlocked, onVipRequired, showPrices }) {
       const inputCount = graph.inputs(node.id).length
       const linked = graph.linked(node.id)
       const areaRef = useRef(null)
@@ -4737,8 +6537,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             style: expanded ? { minHeight: '200px', maxHeight: '52vh', fontSize: '14px', padding: '14px' } : undefined,
             onChange: onAreaChange,
             onKeyDown: (event) => {
+              event.stopPropagation()
               if (event.key === 'Escape' && picking) {
-                event.stopPropagation()
                 setPicking(false)
               }
             },
@@ -4812,18 +6612,30 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             const choices = current !== '' && !options.some((entry) => entry.value === current)
               ? [...options, { value: current, label: `${current} · ${t('option.custom')}` }]
               : options
+            const selected = choices.find((entry) => entry.value === current)
+            const gold = current === VIP_MODEL
             return h(
               'select',
               {
                 // The label now carries the price (`gpt-image-2.5-flare · $0.038/次`),
                 // which the shared 120px cap would cut off mid-name.
-                className: 'icv-select icv-select-model',
+                className: `icv-select icv-select-model${gold ? ' icv-select-model-vip' : ''}`,
                 value: current,
                 'aria-label': t('label.model'),
-                title: choices.find((entry) => entry.value === current)?.label ?? current,
-                onChange: (event) => onPatch(node.id, { model: event.target.value }),
+                title: selected ? modelOptionLabel(selected, showPrices) : current,
+                onChange: (event) => {
+                  const model = event.target.value
+                  if (model === VIP_MODEL && !vipUnlocked) onVipRequired?.()
+                  onPatch(node.id, model === 'gemini-nano-banana-3'
+                    ? { model, resolution: '4K', thinking: 'high', background: 'opaque' }
+                    : { model })
+                },
               },
-              ...choices.map((entry) => h('option', { key: entry.value, value: entry.value }, entry.label)),
+              ...choices.map((entry) => h('option', {
+                key: entry.value,
+                value: entry.value,
+                style: entry.value === VIP_MODEL ? { color: '#c9961f' } : undefined,
+              }, modelOptionLabel(entry, showPrices))),
             )
           })(),
           h(
@@ -4861,7 +6673,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 'select',
                 {
                   className: 'icv-select',
-                  value: node.thinking ?? '',
+                  value: node.thinking ?? 'high',
                   'aria-label': t('thinking.label'),
                   title: t('thinking.label'),
                   onChange: (event) => onPatch(node.id, { thinking: event.target.value === '' ? undefined : event.target.value }),
@@ -4877,10 +6689,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 'select',
                 {
                   className: 'icv-select',
-                  value: node.background ?? '',
+                  value: typeof node.background === 'string' ? node.background : 'opaque',
                   'aria-label': t('label.background'),
                   title: t('label.background'),
-                  onChange: (event) => onPatch(node.id, { background: event.target.value === '' ? undefined : event.target.value }),
+                  onChange: (event) => onPatch(node.id, { background: event.target.value }),
                 },
                 h('option', { key: '', value: '' }, t('option.default')),
                 ...[['transparent', t('background.transparent')], ['opaque', t('background.opaque')]].map(([value, label]) =>
@@ -4962,7 +6774,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * Expanded prompt modal
      * ------------------------------------------------------------------ */
 
-    function PromptModal({ node, t, graph, candidates, onPatch, onReference, onClose, onGenerate, busy, modelOptions, onOpenSettings }) {
+    function PromptModal({ node, t, graph, candidates, onPatch, onReference, onClose, onGenerate, busy, modelOptions, onOpenSettings, vipUnlocked, onVipRequired, showPrices }) {
       // The inner editor swallows Escape to close its own @ picker, so the modal
       // listens in the capture phase and closes unless a picker is open.
       useEffect(() => {
@@ -5012,6 +6824,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onCount: (id, value) => onPatch(id, { count: value }),
               modelOptions,
               onOpenSettings,
+              vipUnlocked,
+              onVipRequired,
+              showPrices,
             }),
           ),
         ),
@@ -5029,7 +6844,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * the controls later never repaints earlier marks. Points are stored in the
      * fixed whiteboard coordinate space and only the canvas is scaled by CSS.
      */
-    function WhiteboardSurface({ node, t, titleText, onSelect, onPatch, onMaximize, active = true }) {
+﻿    function WhiteboardSurface({ node, t, titleText, onSelect, onPatch, onMaximize, active = true }) {
       const canvasRef = useRef(null)
       const inputRef = useRef(null)
       const drawingRef = useRef(null)
@@ -5427,6 +7242,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         const canvas = canvasRef.current
         if (canvas === null) return
         const name = String(titleText ?? '').trim().replace(/[\\/:*?"<>|]+/gu, '_') || t('node.whiteboard')
+        if (window.GeasyFiles !== undefined && typeof canvas.toBlob === 'function') {
+          canvas.toBlob((blob) => {
+            if (blob === null) return
+            void window.GeasyFiles.saveBlob(`${name}.png`, blob, { interactive: true }).catch((error) => {
+              console.warn('[Geasy canvas] 保存白板 PNG 失败：', error)
+            })
+          }, 'image/png')
+          return
+        }
         const anchor = document.createElement('a')
         anchor.href = canvas.toDataURL('image/png')
         anchor.download = `${name}.png`
@@ -5733,6 +7557,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }, [node.id, props.registerSize, width, busy, hasImage, isAsset])
 
       const [editingTitle, setEditingTitle] = useState(false)
+      const [detailsOpen, setDetailsOpen] = useState(false)
       const defaultTitle = isText ? node.fileName || t(`menu.${node.kind}`)
         : isWhiteboard ? `${t('node.whiteboard')} ${props.ordinal}`
           : isVideo ? `${t('node.video')} ${props.ordinal}`
@@ -5756,47 +7581,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (name && name !== titleText.trim()) props.onPatch(node.id, { title: name, headTitle: name })
       }
 
-      /**
-       * A textarea still edits on click, but a real drag (past 4px) moves the
-       * card instead of selecting text. Everything else that is not a button,
-       * input or select is a drag surface directly (photos included).
-       */
-      const startTextareaDrag = (event) => {
-        const startX = event.clientX
-        const startY = event.clientY
-        const pointerId = event.pointerId
-        let active = true
-        const stop = () => {
-          active = false
-          window.removeEventListener('pointermove', onMove)
-          window.removeEventListener('pointerup', onUp)
-          window.removeEventListener('pointercancel', onUp)
-        }
-        const onMove = (moveEvent) => {
-          if (!active || moveEvent.pointerId !== pointerId) return
-          if (Math.hypot(moveEvent.clientX - startX, moveEvent.clientY - startY) < 4) return
-          stop()
-          if (typeof window.getSelection === 'function') window.getSelection()?.removeAllRanges?.()
-          moveEvent.preventDefault()
-          props.onMoveStart(moveEvent, node)
-        }
-        const onUp = (upEvent) => {
-          if (upEvent.pointerId === pointerId) stop()
-        }
-        window.addEventListener('pointermove', onMove)
-        window.addEventListener('pointerup', onUp)
-        window.addEventListener('pointercancel', onUp)
-      }
-
       const onCardDown = (event) => {
         if (event.button !== 0) return
-        if (event.target.closest('button,input,select,a')) {
+        if (event.target.closest('button,input,select,a,textarea')) {
           props.onSelect(node.id, event)
-          return
-        }
-        if (event.target.closest('textarea')) {
-          props.onSelect(node.id, event)
-          startTextareaDrag(event)
           return
         }
         props.onMoveStart(event, node)
@@ -5986,7 +7774,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     h(
                       'div',
                       { key: reference.nodeId, className: 'icv-ref', title: reference.label },
-                      h('img', { src: assetUrl(reference.assetId), alt: '' }),
+                      reference.isVideo
+                        ? h('video', { src: assetUrl(reference.assetId), muted: true, preload: 'metadata', playsInline: true })
+                        : h('img', { src: assetUrl(reference.assetId), alt: '' }),
                       h(
                         'button',
                         {
@@ -6006,15 +7796,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               t,
               graph: props.graph,
               options: props.videoModelOptions,
+              references,
               onPatch: props.onPatch,
               onGenerate: props.onGenerate,
               busy,
+              showPrices: props.showPrices,
             }),
             node.error ? h('div', { className: 'icv-node-error' }, node.error) : null,
           ),
           h('div', {
             className: 'icv-port icv-port-out',
-            title: t('action.asReference'),
+            title: t('whiteboard.output'),
             style: linkable ? undefined : { display: 'none' },
             onPointerDown: (event) => props.onLinkStart(event, node),
           }),
@@ -6103,10 +7895,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           h(
             'div',
             { className: 'icv-node-foot', style: { borderTop: '1px solid var(--dsw-alias-border-l1)' } },
-            h(IconButton, { name: 'image', title: t('action.preview'), onClick: () => props.onPreview(node) }),
             h(IconButton, { name: 'crop', title: t('action.crop'), onClick: () => props.onCrop(node) }),
             h(IconButton, { name: 'upscale', title: t('upscale.title'), onClick: () => props.onUpscale(node) }),
-            h(IconButton, { name: 'spark', title: t('action.asReference'), onClick: () => props.onAsReference(node) }),
             /* Sits beside the icons — the user reads the size as a caption of
                the picture, not as a label pinned to the far right. */
             h(
@@ -6117,7 +7907,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           ),
           h('div', {
             className: 'icv-port icv-port-out',
-            title: t('action.asReference'),
+            title: t('whiteboard.output'),
             style: linkable ? undefined : { display: 'none' },
             onPointerDown: (event) => props.onLinkStart(event, node),
           }),
@@ -6211,7 +8001,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             /* The card stays empty until there is a result to show. */
             null,
           ),
-          references.length > 0
+          (!hasImage || detailsOpen) && references.length > 0
             ? h(
                 'div',
                 { className: 'icv-refs' },
@@ -6219,7 +8009,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   h(
                     'div',
                     { key: reference.nodeId, className: 'icv-ref', title: reference.label },
-                    h('img', { src: assetUrl(reference.assetId), alt: '' }),
+                    reference.isVideo
+                      ? h('video', { src: assetUrl(reference.assetId), muted: true, preload: 'metadata', playsInline: true })
+                      : h('img', { src: assetUrl(reference.assetId), alt: '' }),
                     h(
                       'button',
                       {
@@ -6234,7 +8026,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 ),
               )
             : null,
-          h(PromptEditor, {
+          !hasImage || detailsOpen ? h(PromptEditor, {
             node,
             t,
             graph: props.graph,
@@ -6250,9 +8042,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             onCount: (id, value) => props.onPatch(id, { count: value }),
             modelOptions: props.modelOptions,
             onOpenSettings: props.onOpenSettings,
-          }),
+            vipUnlocked: props.vipUnlocked,
+            onVipRequired: props.onVipRequired,
+            showPrices: props.showPrices,
+          }) : null,
           node.error ? h('div', { className: 'icv-node-error' }, node.error) : null,
-          hasImage
+          hasImage && detailsOpen
             ? h(
                 'div',
                 { className: 'icv-node-foot', style: { borderTop: '1px solid var(--dsw-alias-border-l1)' } },
@@ -6280,10 +8075,28 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   : null,
               )
             : null,
+          hasImage
+            ? h(
+                'div',
+                { className: 'icv-image-details-toggle-wrap' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'icv-image-details-toggle',
+                    'aria-expanded': detailsOpen,
+                    title: detailsOpen ? t('node.detailsHide') : t('node.detailsShow'),
+                    onClick: () => setDetailsOpen((value) => !value),
+                  },
+                  h('span', { className: 'icv-image-details-arrow', 'aria-hidden': 'true' }, detailsOpen ? '▴' : '▾'),
+                  h('span', null, detailsOpen ? t('node.detailsHide') : t('node.detailsShow')),
+                ),
+              )
+            : null,
         ),
         h('div', {
           className: 'icv-port icv-port-out',
-          title: t('action.asReference'),
+          title: t('whiteboard.output'),
           style: linkable ? undefined : { display: 'none' },
           onPointerDown: (event) => props.onLinkStart(event, node),
         }),
@@ -6373,8 +8186,201 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
      * The board
      * ------------------------------------------------------------------ */
 
+    function CanvasWorkspace(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => key
+      const [canvases, setCanvases] = useState(null)
+      const [activeId, setActiveId] = useState('')
+      const [loadError, setLoadError] = useState('')
+
+      useEffect(() => {
+        let cancelled = false
+        void (async () => {
+          try {
+            const answer = await requestJson('/canvases', { method: 'GET' }, 30_000)
+            const list = Array.isArray(answer?.canvases)
+              ? answer.canvases.filter((canvas) => typeof canvas?.id === 'string' && typeof canvas?.name === 'string')
+              : []
+            if (list.length === 0) throw new Error(t('canvas.loadFailed'))
+            if (cancelled) return
+            let saved = ''
+            try {
+              saved = localStorage.getItem('geasy-canvas-active') ?? ''
+            } catch {
+              // Storage may be blocked; the first canvas is still usable.
+            }
+            const first = list.some((canvas) => canvas.id === saved) ? saved : list[0].id
+            setCanvases(list)
+            setActiveId(first)
+          } catch (caught) {
+            if (!cancelled) setLoadError(errText(caught))
+          }
+        })()
+        return () => {
+          cancelled = true
+        }
+      }, [])
+
+      const selectCanvas = useCallback((id) => {
+        setActiveId(id)
+        try {
+          localStorage.setItem('geasy-canvas-active', id)
+        } catch {
+          // The tab still switches for this page lifetime.
+        }
+      }, [])
+
+      const createCanvas = useCallback(async () => {
+        const answer = await requestJson('/canvases', { method: 'POST' }, 30_000)
+        if (answer?.canvas?.id === undefined || !Array.isArray(answer.canvases)) throw new Error(t('canvas.loadFailed'))
+        setCanvases(answer.canvases)
+        selectCanvas(answer.canvas.id)
+        return answer.canvas
+      }, [selectCanvas, t])
+
+      const reorderCanvas = useCallback(async (sourceId, targetId) => {
+        if (sourceId === targetId || canvases === null) return
+        const from = canvases.findIndex((canvas) => canvas.id === sourceId)
+        const to = canvases.findIndex((canvas) => canvas.id === targetId)
+        if (from < 0 || to < 0) return
+        const next = canvases.slice()
+        const [moved] = next.splice(from, 1)
+        next.splice(to, 0, moved)
+        setCanvases(next)
+        try {
+          const answer = await requestJson('/canvases/order', {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ order: next.map((canvas) => canvas.id) }),
+          }, 30_000)
+          if (Array.isArray(answer?.canvases)) setCanvases(answer.canvases)
+        } catch (caught) {
+          setCanvases(canvases)
+          throw caught
+        }
+      }, [canvases])
+
+      const renameCanvas = useCallback(async (id, name) => {
+        if (canvases === null) return
+        const trimmed = typeof name === 'string' ? name.trim() : ''
+        const current = canvases.find((canvas) => canvas.id === id)
+        if (trimmed === '' || current === undefined || current.name === trimmed) return
+        const next = canvases.map((canvas) => (canvas.id === id ? { ...canvas, name: trimmed } : canvas))
+        setCanvases(next)
+        try {
+          const answer = await requestJson(`/canvases/${encodeURIComponent(id)}`, {
+            method: 'PATCH',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: trimmed }),
+          }, 30_000)
+          if (Array.isArray(answer?.canvases)) setCanvases(answer.canvases)
+        } catch (caught) {
+          setCanvases(canvases)
+          throw caught
+        }
+      }, [canvases])
+
+      const closeCanvas = useCallback(async (id) => {
+        if (canvases === null) return
+        const index = canvases.findIndex((canvas) => canvas.id === id)
+        if (index < 0) return
+        if (canvases.length === 1) {
+          closedCanvasIds.add(id)
+          let created
+          try {
+            const pending = activeCanvasFlushes.get(id)
+            if (pending !== undefined) await Promise.all([...pending].map((task) => task.catch(() => undefined)))
+            const answer = await requestJson('/canvases', { method: 'POST' }, 30_000)
+            created = answer?.canvas
+            if (created?.id === undefined) throw new Error(t('canvas.loadFailed'))
+            await requestJson(`/canvases/${encodeURIComponent(id)}`, { method: 'DELETE' }, 30_000)
+            await window.GeasyFiles?.forgetCanvasFile?.(id)
+            selectCanvas(created.id)
+            setCanvases([created])
+          } catch (caught) {
+            closedCanvasIds.delete(id)
+            if (created?.id !== undefined) {
+              try {
+                const answer = await requestJson('/canvases', { method: 'GET' }, 30_000)
+                if (Array.isArray(answer?.canvases)) setCanvases(answer.canvases)
+              } catch {
+                // Keep the visible canvas usable; the list refreshes next load.
+              }
+            }
+            throw caught
+          }
+          return
+        }
+        const next = canvases.filter((canvas) => canvas.id !== id)
+        closedCanvasIds.add(id)
+        setCanvases(next)
+        if (activeId === id) {
+          const replacement = next[Math.min(index, next.length - 1)] ?? next[0]
+          selectCanvas(replacement.id)
+        }
+        try {
+          const pending = activeCanvasFlushes.get(id)
+          if (pending !== undefined) await Promise.all([...pending].map((task) => task.catch(() => undefined)))
+          await requestJson(`/canvases/${encodeURIComponent(id)}`, { method: 'DELETE' }, 30_000)
+          await window.GeasyFiles?.forgetCanvasFile?.(id)
+        } catch (caught) {
+          closedCanvasIds.delete(id)
+          setCanvases(canvases)
+          throw caught
+        }
+      }, [activeId, canvases, selectCanvas, t])
+
+      if (canvases === null) {
+        return h(
+          'div',
+          { className: 'icv-root' },
+          h('style', null, CSS),
+          h('div', { className: 'icv-bar' }, h(HeaderLogo, { t })),
+          h(
+            'div',
+            { style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' } },
+            loadError === ''
+              ? [h('span', { key: 'spin', className: 'icv-spin' }), h('span', { key: 'label' }, t('canvas.loading'))]
+              : h('span', { className: 'icv-chip icv-chip-error' }, `${t('canvas.loadFailed')}：${loadError}`),
+          ),
+        )
+      }
+
+      const active = canvases.find((canvas) => canvas.id === activeId) ?? canvases[0]
+      return h(CanvasPanel, {
+        ...props,
+        key: active.id,
+        canvasId: active.id,
+        canvasName: active.name,
+        canvases,
+        onSelectCanvas: selectCanvas,
+        onCreateCanvas: createCanvas,
+        onReorderCanvas: reorderCanvas,
+        onCloseCanvas: closeCanvas,
+        onRenameCanvas: renameCanvas,
+      })
+    }
+
     function CanvasPanel(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => key
+      const canvasId = typeof props.canvasId === 'string' && props.canvasId !== '' ? props.canvasId : 'default'
+      const canvasName = typeof props.canvasName === 'string' && props.canvasName !== '' ? props.canvasName : '画布 1'
+      const statePath = `/state?canvas=${encodeURIComponent(canvasId)}`
+      const canvases = Array.isArray(props.canvases) && props.canvases.length > 0
+        ? props.canvases
+        : [{ id: canvasId, name: canvasName }]
+      const onSelectCanvas = props.onSelectCanvas
+      const onCreateCanvas = props.onCreateCanvas
+      const onReorderCanvas = props.onReorderCanvas
+      const onCloseCanvas = props.onCloseCanvas
+      const onRenameCanvas = props.onRenameCanvas
+      const [draggedCanvasId, setDraggedCanvasId] = useState(null)
+      const [editingCanvasId, setEditingCanvasId] = useState(null)
+      const [canvasNameDraft, setCanvasNameDraft] = useState('')
+      const cancelCanvasRenameRef = useRef(false)
+      const tabSelectTimer = useRef(null)
+      useEffect(() => () => {
+        if (tabSelectTimer.current !== null) clearTimeout(tabSelectTimer.current)
+      }, [])
         /** Theme bridge built in apply; absent only if the plugin ran without one. */
         const themeBridge = props.theme
         const readDomMode = () =>
@@ -6399,11 +8405,24 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }, [])
       const [doc, setDoc] = useState({ nodes: [], edges: [], groups: [], view: { x: 60, y: 60, k: 1 } })
       const [settings, setSettings] = useState(null)
+      const lastModelsRef = useRef(null)
+      if (lastModelsRef.current === null) lastModelsRef.current = readLastModels()
       const [loaded, setLoaded] = useState(false)
       const [loadError, setLoadError] = useState('')
       const [notice, setNotice] = useState('')
       const [saveState, setSaveState] = useState('idle')
       const [saveError, setSaveError] = useState('')
+      const [folderReady, setFolderReady] = useState(false)
+      const folderReadyRef = useRef(false)
+      const folderWriteRef = useRef(Promise.resolve())
+      const [canvasFile, setCanvasFile] = useState(() =>
+        window.GeasyFiles?.canvasState?.(canvasId) ?? { selected: false, name: '', permission: 'none' },
+      )
+      const usesDefaultFolder = canvasId === 'default' && !canvasFile.selected
+      const localTargetReady = usesDefaultFolder
+        ? folderReady
+        : canvasFile.selected && canvasFile.permission === 'granted'
+      const initialAutoSaveRef = useRef(false)
       const [selectedIds, setSelectedIds] = useState(() => new Set())
       /**
        * One card, or a set of them.
@@ -6439,6 +8458,31 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       /** The marquee rectangle in stage coordinates, while one is being dragged. */
       const [marquee, setMarquee] = useState(null)
       const [preview, setPreview] = useState(null)
+      const [previewSplitToken, setPreviewSplitToken] = useState(0)
+      const [previewDualActive, setPreviewDualActive] = useState(false)
+      const openPreview = useCallback((entry) => {
+        if (entry === null || entry === undefined) return
+        const item = entry.assetId ? entry : { ...entry, assetId: entry.id }
+        if (!item.assetId) return
+        const panel = { ...item, _previewId: newId('pv') }
+        setPreview((current) => current === null ? [panel] : [...current, panel])
+      }, [])
+      const closePreview = useCallback((id) => {
+        setPreview((current) => current === null ? current : current.filter((panel) => panel._previewId !== id))
+      }, [])
+      const arrangeDualPreview = useCallback(() => {
+        if (preview === null || preview.length !== 2) {
+          setPreviewDualActive(false)
+          setNotice(t('preview.dualNeedsTwo'))
+          return
+        }
+        setPreviewDualActive(true)
+        setPreviewSplitToken((current) => current + 1)
+      }, [preview, t])
+      const exitDualPreview = useCallback(() => setPreviewDualActive(false), [])
+      useEffect(() => {
+        if (previewDualActive && (preview === null || preview.length !== 2)) setPreviewDualActive(false)
+      }, [preview, previewDualActive])
       const [cropTarget, setCropTarget] = useState(null)
       /** The picture being sliced into a grid; null closes the dialog. */
       const [gridTarget, setGridTarget] = useState(null)
@@ -6468,6 +8512,90 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       const [addMenu, setAddMenu] = useState(null)
       const [imageMenu, setImageMenu] = useState(null)
       const [settingsOpen, setSettingsOpen] = useState(false)
+      const [vipUnlocked, setVipUnlocked] = useState(false)
+      const [vipOpen, setVipOpen] = useState(false)
+      const [vipMenuOpen, setVipMenuOpen] = useState(false)
+      const [vipToast, setVipToast] = useState(false)
+      const vipWrapRef = useRef(null)
+      useEffect(() => {
+        if (!vipMenuOpen) return undefined
+        const onPointer = (event) => {
+          if (vipWrapRef.current !== null && !vipWrapRef.current.contains(event.target)) setVipMenuOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape') setVipMenuOpen(false)
+        }
+        window.addEventListener('pointerdown', onPointer, true)
+        window.addEventListener('keydown', onKey, true)
+        return () => {
+          window.removeEventListener('pointerdown', onPointer, true)
+          window.removeEventListener('keydown', onKey, true)
+        }
+      }, [vipMenuOpen])
+      useEffect(() => {
+        if (!vipToast) return undefined
+        const timer = window.setTimeout(() => setVipToast(false), 3200)
+        return () => window.clearTimeout(timer)
+      }, [vipToast])
+      const [showPrices, setShowPrices] = useState(() => {
+        try {
+          return window.localStorage.getItem(SHOW_PRICES_STORAGE_KEY) !== '0'
+        } catch {
+          return true
+        }
+      })
+      const togglePrices = useCallback(() => {
+        setShowPrices((current) => {
+          const next = !current
+          try {
+            window.localStorage.setItem(SHOW_PRICES_STORAGE_KEY, next ? '1' : '0')
+          } catch {
+            // The switch still works for this session if storage is blocked.
+          }
+          return next
+        })
+      }, [])
+      const [versionMenuOpen, setVersionMenuOpen] = useState(false)
+      const [versionGold, setVersionGold] = useState(() => {
+        try {
+          return window.localStorage.getItem(UPDATED_VERSION_STORAGE_KEY) === window.GEASY_VERSION
+        } catch {
+          return false
+        }
+      })
+      const [transferMenuOpen, setTransferMenuOpen] = useState(false)
+      const versionWrapRef = useRef(null)
+      const transferWrapRef = useRef(null)
+      useEffect(() => {
+        if (!versionMenuOpen) return undefined
+        const onPointer = (event) => {
+          if (versionWrapRef.current !== null && !versionWrapRef.current.contains(event.target)) setVersionMenuOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape') setVersionMenuOpen(false)
+        }
+        window.addEventListener('pointerdown', onPointer, true)
+        window.addEventListener('keydown', onKey, true)
+        return () => {
+          window.removeEventListener('pointerdown', onPointer, true)
+          window.removeEventListener('keydown', onKey, true)
+        }
+      }, [versionMenuOpen])
+      useEffect(() => {
+        if (!transferMenuOpen) return undefined
+        const onPointer = (event) => {
+          if (transferWrapRef.current !== null && !transferWrapRef.current.contains(event.target)) setTransferMenuOpen(false)
+        }
+        const onKey = (event) => {
+          if (event.key === 'Escape') setTransferMenuOpen(false)
+        }
+        window.addEventListener('pointerdown', onPointer, true)
+        window.addEventListener('keydown', onKey, true)
+        return () => {
+          window.removeEventListener('pointerdown', onPointer, true)
+          window.removeEventListener('keydown', onKey, true)
+        }
+      }, [transferMenuOpen])
       /** The left history rail is open until the user folds it away. */
       /** The asset library: pictures that outlive the card that made them. */
       const [libraryOpen, setLibraryOpen] = useState(false)
@@ -6487,10 +8615,37 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        * would never hear about a new version. This panel asks the Host instead
        * and shows a banner; the state is `null` until the first answer.
        */
-      const [update, setUpdate] = useState(null)
-      const [updateDismissed, setUpdateDismissed] = useState(false)
+      const [update, setUpdate] = useState(() =>
+        typeof window.GEASY_VERSION === 'string' && window.GEASY_VERSION !== ''
+          ? { ok: true, current: window.GEASY_VERSION, latest: window.GEASY_VERSION, newer: false, notes: '', page: '', source: 'local' }
+          : null,
+      )
       const [updateBusy, setUpdateBusy] = useState(false)
-      const updateNoteHandled = useRef('')
+      // The DSH plugin reports its installed version from the Host rather than
+      // window.GEASY_VERSION. Once the matching release is installed, mark the
+      // version chip gold as the web edition does.
+      useEffect(() => {
+        const current = typeof update?.current === 'string' ? update.current.replace(/^v/u, '') : ''
+        if (current === '') return
+        try {
+          const marker = window.localStorage.getItem(UPDATED_VERSION_STORAGE_KEY)
+          if (marker !== null && marker.replace(/^v/u, '') === current) {
+            setVersionGold(true)
+            window.localStorage.removeItem(UPDATED_VERSION_STORAGE_KEY)
+          }
+        } catch {
+          // A blocked storage backend simply leaves the chip in its normal colour.
+        }
+      }, [update?.current])
+      // The "already latest" answer needs no acknowledgement; it clears itself.
+      useEffect(() => {
+        const message = t('update.latestNow')
+        if (notice !== message || updateBusy) return undefined
+        const timer = setTimeout(() => {
+          setNotice((current) => (current === message ? '' : current))
+        }, 5000)
+        return () => clearTimeout(timer)
+      }, [notice, updateBusy, t])
 
       const docRef = useRef(doc)
       docRef.current = doc
@@ -6510,7 +8665,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       }
 
       const modalOpen =
-        preview !== null || cropTarget !== null || gridTarget !== null || upscaleTarget !== null || annotateTarget !== null || expandedNode !== null || whiteboardMaximized !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
+        cropTarget !== null || gridTarget !== null || upscaleTarget !== null || annotateTarget !== null || expandedNode !== null || whiteboardMaximized !== null || settingsOpen || libraryOpen || pendingDelete !== null || imageMenu !== null
 
       /**
        * The document as it should be stored.
@@ -6557,26 +8712,111 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
        * Saves are sequenced and never overlap: a slower older PUT must not land
        * after a newer one and resurrect a deleted card.
        */
-      const flush = useCallback(async () => {
-        if (!loadedOk.current) return
+      const flush = useCallback(() => {
+        if (!loadedOk.current || closedCanvasIds.has(canvasId)) return Promise.resolve()
+        const task = (async () => {
         const seq = saveSeq.current + 1
         saveSeq.current = seq
+        const board = serializable(docRef.current)
         setSaveState('saving')
         try {
-          await requestJson('/state', {
+          await requestJson(statePath, {
             method: 'PUT',
             headers: { 'content-type': 'application/json' },
-            body: JSON.stringify(serializable(docRef.current)),
+            body: JSON.stringify(board),
           })
-          if (seq < savedSeq.current) return
-          savedSeq.current = seq
-          setSaveState('saved')
-          setSaveError('')
         } catch (caught) {
+          if (seq !== saveSeq.current) return
           setSaveState('error')
           setSaveError(errText(caught))
+          return
         }
-      }, [serializable])
+        if (seq < savedSeq.current) return
+        savedSeq.current = seq
+        const payload = {
+          ...board,
+          format: 'dsh-image-canvas-autosave',
+          version: 1,
+          savedAt: new Date().toISOString(),
+        }
+        const write = folderWriteRef.current.then(async () => {
+          if (seq !== saveSeq.current) return { mode: 'stale' }
+          const files = window.GeasyFiles
+          if (files === undefined) return { mode: 'unsaved', error: '' }
+          const fileState = files.canvasState?.(canvasId)
+          if (canvasId === 'default' && !fileState?.selected) {
+            if (!folderReadyRef.current) return { mode: 'unsaved', error: '' }
+            try {
+              await files.saveDocument(AUTOSAVE_FILE, JSON.stringify(payload, null, 2))
+              return { mode: 'saved' }
+            } catch (caught) {
+              const mode = caught?.code === 'no-directory' || caught?.code === 'no-permission' ? 'unsaved' : 'error'
+              return { mode, error: errText(caught) }
+            }
+          }
+          try {
+            const outcome = await files.saveCanvasDocument(canvasId, JSON.stringify(payload, null, 2))
+            if (outcome?.mode === 'file') return { mode: 'saved' }
+            if (outcome?.mode === 'none') return { mode: 'unsaved', error: '' }
+            return { mode: 'error', error: outcome?.error ?? '' }
+          } catch (caught) {
+            return { mode: 'error', error: errText(caught) }
+          }
+        })
+        folderWriteRef.current = write.then(() => undefined)
+        const outcome = await write
+        if (outcome.mode === 'stale' || seq !== saveSeq.current) return
+        if (outcome.mode === 'saved') {
+          setSaveState('saved')
+          setSaveError('')
+        } else if (outcome.mode === 'unsaved') {
+          setSaveState('unsaved')
+          setSaveError(outcome.error ?? '')
+        } else {
+          setSaveState('error')
+          setSaveError(outcome.error)
+        }
+        })()
+        let pendingSet = activeCanvasFlushes.get(canvasId)
+        if (pendingSet === undefined) {
+          pendingSet = new Set()
+          activeCanvasFlushes.set(canvasId, pendingSet)
+        }
+        pendingSet.add(task)
+        const clear = () => {
+          pendingSet.delete(task)
+          if (pendingSet.size === 0 && activeCanvasFlushes.get(canvasId) === pendingSet) {
+            activeCanvasFlushes.delete(canvasId)
+          }
+        }
+        task.then(clear, clear)
+        return task
+      }, [canvasId, serializable, statePath])
+
+      const saveNow = useCallback(async () => {
+        if (!loadedOk.current) return
+        const files = window.GeasyFiles
+        if (files === undefined) {
+          setNotice(t('status.saveFailed'))
+          return
+        }
+        const fileState = files.canvasState?.(canvasId)
+        const useFolderDirectly = canvasId === 'default' && !fileState?.selected && folderReadyRef.current
+        if (!useFolderDirectly) {
+          try {
+            await files.authorizeCanvasFile(canvasId, `${canvasName}.json`)
+          } catch (caught) {
+            if (caught?.name !== 'AbortError') setNotice(`${t('canvas.saveLocationFailed')}：${errText(caught)}`)
+            return
+          }
+        }
+        initialAutoSaveRef.current = true
+        if (saveTimer.current !== null) {
+          clearTimeout(saveTimer.current)
+          saveTimer.current = null
+        }
+        await flush()
+      }, [canvasId, canvasName, flush, t])
 
       const scheduleSave = useCallback(() => {
         if (!loadedOk.current) return
@@ -6587,6 +8827,27 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           void flush()
         }, 650)
       }, [flush])
+
+      useEffect(() => {
+        if (window.GeasyFiles === undefined) return undefined
+        return window.GeasyFiles.subscribe((next) => {
+          const ready = next?.selected === true && next?.permission === 'granted'
+          folderReadyRef.current = ready
+          setFolderReady(ready)
+        })
+      }, [])
+
+      useEffect(() => {
+        const files = window.GeasyFiles
+        if (files?.subscribeCanvas === undefined) return undefined
+        return files.subscribeCanvas(canvasId, setCanvasFile)
+      }, [canvasId])
+
+      useEffect(() => {
+        if (!loaded || !localTargetReady || initialAutoSaveRef.current) return
+        initialAutoSaveRef.current = true
+        scheduleSave()
+      }, [loaded, localTargetReady, scheduleSave])
 
       /**
        * On the way out, flush instead of dropping the pending save.
@@ -6609,7 +8870,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         void (async () => {
           let board
           try {
-            board = await requestJson('/state', { method: 'GET' })
+            board = await requestJson(statePath, { method: 'GET' })
           } catch (caught) {
             // Without the stored board the canvas must stay read-only: showing an
             // empty board and then autosaving it would overwrite the real one.
@@ -6629,13 +8890,19 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           try {
             setSettings(await requestJson('/settings', { method: 'GET' }))
           } catch {
-            setSettings({ baseUrl: '', model: '', defaultSize: '', hasKey: false, keyMask: '', models: [], videoModels: [] })
+            setSettings({ baseUrl: '', model: '', generationQuality: '2K', defaultSize: '', hasKey: false, keyMask: '', models: [], videoModels: [] })
+          }
+          try {
+            const vip = await requestJson('/vip', { method: 'GET' })
+            if (!cancelled) setVipUnlocked(vip?.unlocked === true)
+          } catch {
+            // A failed status check leaves the VIP gate locked.
           }
         })()
         return () => {
           cancelled = true
         }
-      }, [])
+      }, [statePath])
 
       useEffect(() => {
         let cancelled = false
@@ -6654,6 +8921,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           } catch {
             // A failed check is not a user-facing error; keep the last answer.
           }
+          if (!cancelled) void window.GeasyUpdater?.check?.()
         }
 
         void check()
@@ -6664,57 +8932,50 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         }
       }, [])
 
-      const refreshUpdate = useCallback(async () => {
+      const applyUpdate = useCallback(async () => {
+        if (updateBusy) return
+        setVersionMenuOpen(false)
         setUpdateBusy(true)
         try {
           const answer = await requestJson('/update-check?force=1', { method: 'GET' })
-          if (answer?.ok === true) {
-            setUpdate(answer)
-            setUpdateDismissed(false)
+          if (answer?.ok === true) setUpdate(answer)
+          if (answer?.ok !== true || answer.newer !== true) {
+            setNotice(t('update.latestNow'))
+            return
           }
-        } catch {
-          // Leave the previous answer in place; the banner keeps its state.
+          const targetVersion = String(answer.latest ?? '')
+          try {
+            if (targetVersion !== '') window.localStorage.setItem(UPDATED_VERSION_STORAGE_KEY, targetVersion)
+          } catch {
+            // The update can still proceed without the success marker.
+          }
+          if (answer.source === 'share' && typeof answer.page === 'string' && answer.page !== '') {
+            window.location.assign(answer.page)
+            return
+          }
+          if (window.GeasyUpdater?.applyUpdate !== undefined) {
+            const applied = await window.GeasyUpdater.applyUpdate()
+            if (applied !== true) throw new Error(t('update.failed'))
+            return
+          }
+          // In DSH the plugin is installed from a GitHub Release tarball; DSH
+          // owns installation. Open that release so the user can download it.
+          if (typeof answer.page === 'string' && answer.page !== '') {
+            window.open(answer.page, '_blank', 'noopener,noreferrer')
+            return
+          }
+          window.location.reload()
+        } catch (caught) {
+          try {
+            window.localStorage.removeItem(UPDATED_VERSION_STORAGE_KEY)
+          } catch {
+            // Ignore a storage failure while reporting the update error.
+          }
+          setNotice(`${t('update.failed')}：${errText(caught)}`)
         } finally {
           setUpdateBusy(false)
         }
-      }, [])
-
-      /**
-       * After the plugin has been updated to a new version, leave a text note
-       * on the board: what changed in this version, and the author.
-       * A first-ever run only records the baseline; later runs compare.
-       */
-      useEffect(() => {
-        if (!loaded || update?.ok !== true || typeof update.current !== 'string' || update.current === '') return
-        if (updateNoteHandled.current === update.current) return
-        updateNoteHandled.current = update.current
-        const previous = typeof docRef.current.lastVersion === 'string' ? docRef.current.lastVersion : ''
-        if (previous === '' || previous === update.current) {
-          if (previous !== update.current) {
-            setDoc((current) => ({ ...current, lastVersion: update.current }))
-            scheduleSave()
-          }
-          return
-        }
-        const localNotes = RELEASE_NOTES[String(update.current).replace(/^v/u, '')]
-        const notes = typeof update.notes === 'string' ? update.notes.trim() : ''
-        const text = localNotes !== undefined
-          ? `${localNotes.trim()}\n\n作者：gcs`
-          : [`v${update.current} 更新内容`, ...(notes === '' ? [] : [notes]), '作者：gcs'].join('\n\n')
-        const stage = stageRef.current
-        const rect = stage === null ? null : stage.getBoundingClientRect()
-        const view = docRef.current.view
-        const cx = rect !== null && rect.width > 0 ? (rect.width / 2 - view.x) / view.k : 60
-        const cy = rect !== null && rect.height > 0 ? (rect.height / 2 - view.y) / view.k : 60
-        const note = {
-          id: newId('text'), kind: 'text',
-          x: Math.round(cx - TEXT_WIDTH / 2), y: Math.round(cy - 60),
-          baseWidth: TEXT_WIDTH, text, status: 'ready', title: '更新内容',
-        }
-        setDoc((current) => ({ ...current, lastVersion: update.current, nodes: [...current.nodes, note] }))
-        setSelected(note.id)
-        scheduleSave()
-      }, [loaded, update, scheduleSave, setSelected])
+      }, [t, updateBusy])
 
       useEffect(() => {
         const stage = stageRef.current
@@ -6744,6 +9005,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         scheduleSave()
       }
 
+      const setGroupColor = (id, color) => {
+        setDoc(current => ({ ...current, groups: current.groups.map(group => group.id === id ? { ...group, color } : group) }))
+        scheduleSave()
+      }
+
       const ungroup = id => {
         setDoc(current => ({ ...current, groups: current.groups.filter(group => group.id !== id) }))
         setSelected(null)
@@ -6753,6 +9019,17 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       const patchNode = useCallback(
         (id, patch) => {
+          if (patch && typeof patch.model === 'string' && patch.model !== '') {
+            const node = docRef.current.nodes.find((entry) => entry.id === id)
+            if (node?.kind === 'image' || node?.kind === 'video') {
+              lastModelsRef.current = { ...lastModelsRef.current, [node.kind]: patch.model }
+              try {
+                window.localStorage.setItem(LAST_MODEL_STORAGE_KEY, JSON.stringify(lastModelsRef.current))
+              } catch {
+                // Model memory is a convenience; the current session still has it.
+              }
+            }
+          }
           setDoc((current) => ({ ...current, nodes: current.nodes.map((node) => (node.id === id ? { ...node, ...patch } : node)) }))
           scheduleSave()
         },
@@ -6844,6 +9121,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           // scrolls itself keeps the wheel.
           if (event.target !== stage && event.target.closest?.('.icv-addmenu, .icv-refpop') !== null) return
           if (event.target !== stage && event.target.closest?.('.icv-wb-canvas[data-wb-active="true"]') !== null) return
+          // Typing areas keep their native wheel scrolling instead of zooming
+          // the board underneath them.
+          if (event.target !== stage && event.target.closest?.('textarea, [contenteditable="true"], input[type="text"], input[type="search"], input:not([type])') !== null) return
           event.preventDefault()
           // On a Mac trackpad a two-finger left/right swipe arrives as a
           // horizontal wheel event. Treat it as panning, not zoom.
@@ -6901,11 +9181,33 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         })
       }
 
+      const nodeIdAtClientPoint = (clientX, clientY) => {
+        let targetId = nodeIdAtPoint(clientX, clientY)
+        if (targetId !== null) return targetId
+        try {
+          const element = typeof document.elementFromPoint === 'function'
+            ? document.elementFromPoint(clientX, clientY)
+            : null
+          targetId = element?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null
+        } catch {
+          targetId = null
+        }
+        return targetId
+      }
+
+      const multiSelectedCardTarget = (event) => {
+        if (selectedIds.size <= 1) return false
+        if (event.target.closest?.('.icv-addmenu, .icv-minimap, .icv-refpop')) return false
+        const cardId = event.target.closest?.('[data-node-id]')?.dataset.nodeId
+        return typeof cardId === 'string' && selectedIds.has(cardId)
+      }
+
       // Remember the original target before pointer capture redirects release to the stage.
       const beginPan = (event) => {
         if (panRef.current) return
-        if (event.target.closest?.('.icv-wb-canvas[data-wb-active="true"]') !== null) return
-        const right = canRightDrag(event)
+        const forceGroupMenu = event.button === 2 && multiSelectedCardTarget(event)
+        if (event.target.closest?.('.icv-wb-canvas[data-wb-active="true"]') !== null && !forceGroupMenu) return
+        const right = canRightDrag(event) || forceGroupMenu
         const blank = event.target === event.currentTarget || event.target.matches?.('.icv-group')
         if (!right && (!blank || (event.button !== 0 && event.button !== 1))) return
         const startX = event.clientX
@@ -7005,11 +9307,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         if (pan.moved) {
           setPanning(false)
           scheduleSave()
+        } else if (event.type === 'pointerup' && pan.canvasMenu) {
+          openCanvasMenu(event, { groupId: pan.groupId, contextMenu: true })
         } else if (event.type === 'pointerup' && pan.imageId) {
           const node = nodesById.get(pan.imageId)
           if (node?.assetId) openImageMenu(event, node)
-        } else if (event.type === 'pointerup' && pan.canvasMenu) {
-          openCanvasMenu(event, { groupId: pan.groupId, contextMenu: true })
         }
       }
 
@@ -7104,23 +9406,52 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         window.addEventListener('pointerup', up)
       }
 
-      /**
-       * Pull a reference line off a card's dot.
-       *
-       * Dropped anywhere on another card it links the two, as before. Dropped on
-       * empty space it opens the add menu *there*, carrying the source with it:
-       * picking an entry makes the card on the spot and links it straight away,
-       * so "connect to something new" is one gesture instead of three.
-       */
+      const connectGroupToNode = (groupId, targetId, targetNode) => {
+        const current = docRef.current
+        const group = current.groups.find((entry) => entry.id === groupId)
+        const target = targetNode ?? current.nodes.find((entry) => entry.id === targetId)
+        if (group === undefined || target === undefined) return 0
+        if (group.nodeIds.includes(targetId)) {
+          setNotice(t('group.linkInside'))
+          return 0
+        }
+        if (!['image', 'video', 'whiteboard'].includes(target.kind)) {
+          setNotice(t('text.target'))
+          return 0
+        }
+        const picked = groupReferenceSources(group, current.nodes)
+        const sources = [...picked.images, ...picked.videos]
+        if (sources.length === 0) {
+          setNotice(t('group.noMedia'))
+          return 0
+        }
+        const already = new Set(current.edges.filter((edge) => edge.to === targetId).map((edge) => edge.from))
+        const pending = sources.filter((source) =>
+          source.id !== targetId && !already.has(source.id) && acceptsLink(source, target.kind),
+        )
+        if (pending.length === 0) {
+          setNotice(t('group.alreadyLinked'))
+          return 0
+        }
+        for (const source of pending) addEdge(source.id, targetId)
+        setNotice(`${t('group.linked', { n: String(pending.length) })}${picked.clipped ? ` · ${t('group.linkLimit')}` : ''}`)
+        return pending.length
+      }
+
+      /** Pull a reference line off a card, or a group of image/video cards. */
       const beginLink = (event, node) => {
         event.stopPropagation()
         event.preventDefault()
         if (event.button !== 0 || (!isTextSource(node) && node.kind !== 'whiteboard' && !node.assetId)) return
         const sourceHeight = sizesRef.current[node.id]?.height
+        const startX = node.x + (node.baseWidth ?? IMAGE_WIDTH)
+        const startY = node.y + (typeof sourceHeight === 'number' ? sourceHeight / 2 : DOT_TOP)
         setLink({
           from: node.id,
-          x: node.x + (node.baseWidth ?? IMAGE_WIDTH),
-          y: node.y + (typeof sourceHeight === 'number' ? sourceHeight / 2 : DOT_TOP),
+          startX,
+          startY,
+          x: startX,
+          y: startY,
         })
         const move = (moveEvent) => {
           const point = toWorld(moveEvent.clientX, moveEvent.clientY)
@@ -7130,22 +9461,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           window.removeEventListener('pointermove', move)
           window.removeEventListener('pointerup', up)
           setLink(null)
-          // Test the card boxes first: dropping anywhere on the target card
-          // connects, not only the small input port (elementFromPoint can hit
-          // an unrelated overlay). Fall back to elementFromPoint when no box
-          // is available (e.g. a test DOM without layout).
-          let targetId = nodeIdAtPoint(upEvent.clientX, upEvent.clientY)
-          if (targetId === null) {
-            let element = null
-            try {
-              element = typeof document.elementFromPoint === 'function'
-                ? document.elementFromPoint(upEvent.clientX, upEvent.clientY)
-                : null
-            } catch {
-              element = null
-            }
-            targetId = element?.closest?.('[data-node-id]')?.getAttribute('data-node-id') ?? null
-          }
+          const targetId = nodeIdAtClientPoint(upEvent.clientX, upEvent.clientY)
           if (typeof targetId === 'string') {
             const target = docRef.current.nodes.find((entry) => entry.id === targetId)
             if (targetId === node.id) return
@@ -7161,9 +9477,49 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         window.addEventListener('pointerup', up)
       }
 
+      const beginGroupLink = (event, group, bounds) => {
+        if (event.button !== 0) return
+        event.stopPropagation()
+        event.preventDefault()
+        const current = docRef.current
+        const liveGroup = current.groups.find((entry) => entry.id === group.id) ?? group
+        const picked = groupReferenceSources(liveGroup, current.nodes)
+        if (picked.images.length + picked.videos.length === 0) {
+          setNotice(t('group.noMedia'))
+          return
+        }
+        const startX = bounds.left + bounds.width
+        const startY = bounds.top + bounds.height / 2
+        setLink({ fromGroupId: liveGroup.id, startX, startY, x: startX, y: startY })
+        const move = (moveEvent) => {
+          const point = toWorld(moveEvent.clientX, moveEvent.clientY)
+          setLink((self) => (self === null ? null : { ...self, x: point.x, y: point.y }))
+        }
+        const up = (upEvent) => {
+          window.removeEventListener('pointermove', move)
+          window.removeEventListener('pointerup', up)
+          setLink(null)
+          const targetId = nodeIdAtClientPoint(upEvent.clientX, upEvent.clientY)
+          if (typeof targetId === 'string') {
+            connectGroupToNode(liveGroup.id, targetId)
+            return
+          }
+          if (stageRef.current) openCanvasMenu(upEvent, { fromGroup: liveGroup.id })
+        }
+        window.addEventListener('pointermove', move)
+        window.addEventListener('pointerup', up)
+      }
+
       /* ----- assets ----- */
 
       const uploadBlob = useCallback(async (blob, type) => {
+        if (window.GeasyHost !== undefined) {
+          return await window.GeasyHost.request('/assets', {
+            method: 'POST',
+            headers: { 'content-type': type || blob.type || 'application/octet-stream' },
+            body: blob,
+          })
+        }
         const response = await fetch(`${API}/assets`, {
           method: 'POST',
           headers: { 'content-type': type || blob.type || 'application/octet-stream' },
@@ -7177,6 +9533,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           throw new Error(`HTTP ${String(response.status)}`)
         }
         if (!response.ok) throw new Error(payload.error ?? `HTTP ${String(response.status)}`)
+        void window.GeasyFiles?.mirrorAsset?.(payload.id, blob)
         return payload
       }, [])
 
@@ -7360,6 +9717,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 assetId: first.id,
                 width: first.width,
                 height: first.height,
+                ...(job.kind === 'video' && Number(first.duration) > 0 ? { duration: Number(first.duration) } : {}),
                 history,
                 error: '',
               }
@@ -7424,6 +9782,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             for (const job of finished) {
               appliedJobs.current.add(job.id)
               applyJob(job)
+              for (const image of Array.isArray(job.images) ? job.images : []) {
+                if (typeof image?.id === 'string') void mirrorHostAsset(image.id)
+              }
             }
             // Tell the Host they landed, so they are not applied a second time
             // by another page or after a reload.
@@ -7532,8 +9893,14 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             const videoReferences = docRef.current.edges
               .filter((edge) => edge.to === nodeId)
               .map((edge) => nodesById.get(edge.from))
-              .filter((entry) => !isTextSource(entry) && entry?.kind !== 'video' && typeof entry?.assetId === 'string')
-              .map((entry) => entry.assetId)
+              .filter((entry) => !isTextSource(entry) && typeof entry?.assetId === 'string')
+              .map((entry) => ({
+                assetId: entry.assetId,
+                isVideo: entry.kind === 'video',
+                duration: Number(entry.duration) || 0,
+              }))
+            const videoModel = node.model || DEFAULT_VIDEO_MODEL
+            const videoMode = /^seedance-/u.test(videoModel) ? videoModeOf(node, videoReferences) : undefined
             patchNode(nodeId, { status: 'busy', error: '' })
             try {
               await requestJson(
@@ -7545,11 +9912,16 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     kind: 'video',
                     nodeId,
                     prompt: videoPrompt,
-                    model: node.model || DEFAULT_VIDEO_MODEL,
+                    model: videoModel,
                     resolution: node.resolution ?? '',
                     aspect_ratio: node.ratio ?? '16:9',
                     seconds: Number(node.seconds) || 5,
-                    references: videoReferences,
+                    videoMode,
+                    references: videoReferences.map((entry) => ({
+                      assetId: entry.assetId,
+                      media: entry.isVideo ? 'video' : 'image',
+                      duration: entry.duration,
+                    })),
                   }),
                 },
                 30_000,
@@ -7561,6 +9933,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             return
           }
           if (node?.kind !== 'image') return
+          const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
+          if (modelId === VIP_MODEL && !vipUnlocked) {
+            patchNode(nodeId, { status: 'error', error: t('vip.required') })
+            setNotice(t('vip.required'))
+            return
+          }
           const prompt = imagePrompt(node, graph)
           if (!prompt) {
             patchNode(nodeId, { status: 'error', error: t(prompt === null ? 'text.invalid' : 'prompt.empty') })
@@ -7571,7 +9949,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             .map((edge) => nodesById.get(edge.from))
             .filter((entry) => !isTextSource(entry) && entry?.kind !== 'video' && typeof entry?.assetId === 'string')
             .map((entry) => entry.assetId)
-          const modelId = typeof node.model === 'string' && node.model !== '' ? node.model : DEFAULT_MODEL
           const byPair = usesRatioPair(modelId)
           patchNode(nodeId, { status: 'busy', error: '' })
           try {
@@ -7588,8 +9965,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     ? ratioOfNode(node)
                     : pixelSize(ratioOfNode(node), resolutionForModel(node, modelId)),
                   resolution: byPair ? resolutionForModel(node, modelId) : '',
-                  thinking: modelId === 'gemini-nano-banana-3' ? (node.thinking ?? '') : '',
-                  background: modelId === 'gemini-nano-banana-3' ? (node.background ?? '') : '',
+                  thinking: modelId === 'gemini-nano-banana-3' ? (node.thinking ?? 'high') : '',
+                  background: modelId === 'gemini-nano-banana-3' ? (typeof node.background === 'string' ? node.background : 'opaque') : '',
                   quality: hasQuality(modelId) ? (node.quality ?? '') : '',
                   complexity: /^gpt-image-2\.6-/u.test(modelId) ? (node.complexity ?? '') : '',
                   n: node.count ?? 1,
@@ -7605,30 +9982,38 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             patchNode(nodeId, { status: 'error', error: `${t('error.generate')}：${errText(caught)}` })
           }
         },
-        [graph, nodesById, patchNode, pollJobs, t],
+        [graph, nodesById, patchNode, pollJobs, t, vipUnlocked],
       )
 
       /* ----- node factories ----- */
 
       /** A blank image node at a board position. */
       const makeImageNode = useCallback(
-        (point) => ({
-          id: newId('img'),
-          kind: 'image',
-          x: Math.round(point.x),
-          y: Math.round(point.y),
-          baseWidth: IMAGE_WIDTH,
-          prompt: '',
+        (point) => {
           // A new card starts on the configured default model (which may be a
           // custom model name), not on an empty value the picker would guess at.
-          model: typeof settings?.model === 'string' && settings.model !== '' ? settings.model : DEFAULT_MODEL,
-          size: DEFAULT_RATIO,
-          resolution: DEFAULT_RESOLUTION,
-          count: 1,
-          status: 'ready',
-          history: [],
-        }),
-        [settings],
+          const preferred = lastModelsRef.current.image || (typeof settings?.model === 'string' && settings.model !== '' ? settings.model : DEFAULT_MODEL)
+          const model = !vipUnlocked && preferred === VIP_MODEL ? DEFAULT_MODEL : preferred
+          const nano = model === 'gemini-nano-banana-3'
+          return {
+            id: newId('img'),
+            kind: 'image',
+            x: Math.round(point.x),
+            y: Math.round(point.y),
+            baseWidth: IMAGE_WIDTH,
+            prompt: '',
+            model,
+            size: DEFAULT_RATIO,
+            resolution: nano
+              ? '4K'
+              : (RESOLUTIONS.includes(settings?.generationQuality) ? settings.generationQuality : DEFAULT_GENERATION_QUALITY),
+            ...(nano ? { thinking: 'high', background: 'opaque' } : {}),
+            count: 1,
+            status: 'ready',
+            history: [],
+          }
+        },
+        [settings, vipUnlocked],
       )
 
       const addImageNode = useCallback(
@@ -7644,7 +10029,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       /** A blank video node: text/image-to-video with the 65535 video models. */
       const makeVideoNode = useCallback(
         (point) => {
-          const first = Array.isArray(settings?.videoModels) ? settings.videoModels[0] : undefined
+          const videoModels = Array.isArray(settings?.videoModels) ? settings.videoModels : []
+          const first = videoModels.find((entry) => entry.value === lastModelsRef.current.video) ?? videoModels[0]
           return {
             id: newId('vid'),
             kind: 'video',
@@ -7656,6 +10042,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             resolution: first?.resolutions?.[0] ?? '720p',
             ratio: '16:9',
             seconds: first?.defaultDuration ?? 5,
+            videoMode: first?.supportsVideoModes === true ? 'text' : undefined,
             status: 'ready',
             history: [],
           }
@@ -7785,15 +10172,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           addEdge(candidate.id, nodeId)
         },
         [addEdge, patchNode],
-      )
-
-      const useAsReference = useCallback(
-        (node) => {
-          const created = addImageNode({ x: node.x + (node.baseWidth ?? IMAGE_WIDTH) + 120, y: node.y })
-          if (node.assetId !== undefined) addEdge(node.id, created.id)
-          setPreview(null)
-        },
-        [addEdge, addImageNode],
       )
 
       const historyOf = useCallback((node) => {
@@ -7958,7 +10336,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         setRefreshing(true)
         try {
           if (loadedOk.current) await flush()
-          const board = await requestJson('/state', { method: 'GET' }, 30_000)
+          const board = await requestJson(statePath, { method: 'GET' }, 30_000)
           const { nodes, edges, groups } = migrateBoard(board)
           setDoc((current) => ({ ...current, nodes, edges, groups }))
           // A selection pointing at a card that is gone must not linger.
@@ -7975,7 +10353,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         } finally {
           setRefreshing(false)
         }
-      }, [flush, pollJobs, refreshing, t])
+      }, [flush, pollJobs, refreshing, statePath, t])
 
       /* ----- crop ----- */
 
@@ -8303,7 +10681,15 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               const node = nodesById.get(edge.from)
               if (node === undefined || isTextSource(node) || node.assetId === undefined) return null
               const ordinal = docRef.current.nodes.findIndex((entry) => entry.id === node.id) + 1
-              return { nodeId: edge.from, assetId: node.assetId, label: `${t('node.image')} ${String(ordinal)}` }
+              return {
+                nodeId: edge.from,
+                assetId: node.assetId,
+                isVideo: node.kind === 'video',
+                width: Number(node.width) || 0,
+                height: Number(node.height) || 0,
+                duration: Number(node.duration) || 0,
+                label: `${t(node.kind === 'video' ? 'node.video' : 'node.image')} ${String(ordinal)}`,
+              }
             })
             .filter((entry) => entry !== null),
         [doc.edges, nodesById, t],
@@ -8327,15 +10713,12 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       )
 
       const linkPath = useMemo(() => {
-        if (link === null) return ''
-        const source = nodesById.get(link.from)
-        if (source === undefined) return ''
-        const ax = source.x + (source.baseWidth ?? IMAGE_WIDTH)
-        const sourceSize = sizes[link.from]
-        const ay = source.y + (typeof sourceSize?.height === 'number' ? sourceSize.height / 2 : DOT_TOP)
+        if (link === null || typeof link.startX !== 'number' || typeof link.startY !== 'number') return ''
+        const ax = link.startX
+        const ay = link.startY
         const curve = Math.max(46, Math.abs(link.x - ax) * 0.45)
         return `M ${ax} ${ay} C ${ax + curve} ${ay}, ${link.x - curve} ${link.y}, ${link.x} ${link.y}`
-      }, [link, nodesById, sizes])
+      }, [link])
 
       const minimap = useMemo(() => {
         const nodes = doc.nodes
@@ -8346,6 +10729,86 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
 
       const view = doc.view
       const zoomLabel = `${String(Math.round(view.k * 100))}%`
+      const saveStatus = localTargetReady ? saveState : 'unsaved'
+      const clearPendingTabSelect = () => {
+        if (tabSelectTimer.current !== null) {
+          clearTimeout(tabSelectTimer.current)
+          tabSelectTimer.current = null
+        }
+      }
+      const selectCanvasFromTab = (event, canvas) => {
+        if (canvas.id === canvasId) return
+        clearPendingTabSelect()
+        const onTitle = event.target?.closest?.('.icv-tab-title') !== null
+        if (!onTitle) {
+          onSelectCanvas?.(canvas.id)
+          return
+        }
+        tabSelectTimer.current = setTimeout(() => {
+          tabSelectTimer.current = null
+          onSelectCanvas?.(canvas.id)
+        }, 250)
+      }
+      const createCanvasFromTab = () => {
+        if (typeof onCreateCanvas !== 'function') return
+        void onCreateCanvas().catch((caught) => setNotice(`${t('canvas.loadFailed')}：${errText(caught)}`))
+      }
+      const beginRenameCanvas = (canvas) => {
+        clearPendingTabSelect()
+        cancelCanvasRenameRef.current = false
+        setDraggedCanvasId(null)
+        setEditingCanvasId(canvas.id)
+        setCanvasNameDraft(canvas.name)
+      }
+      const finishRenameCanvas = (canvasId, commit) => {
+        if (editingCanvasId !== canvasId) return
+        const name = canvasNameDraft.trim()
+        const original = canvases.find((canvas) => canvas.id === canvasId)?.name
+        setEditingCanvasId(null)
+        setCanvasNameDraft('')
+        if (commit && name !== '' && name !== original && typeof onRenameCanvas === 'function') {
+          void onRenameCanvas(canvasId, name).catch((caught) => setNotice(`${t('canvas.renameFailed')}：${errText(caught)}`))
+        }
+      }
+      const closeCanvasFromTab = (id) => {
+        clearPendingTabSelect()
+        if (typeof onCloseCanvas !== 'function') return
+        void onCloseCanvas(id).catch((caught) => setNotice(`${t('canvas.closeFailed')}：${errText(caught)}`))
+      }
+      const reorderCanvasFromTab = (sourceId, targetId) => {
+        if (typeof onReorderCanvas !== 'function') return
+        void onReorderCanvas(sourceId, targetId).catch((caught) => setNotice(`${t('canvas.reorderFailed')}：${errText(caught)}`))
+      }
+      const startTabDrag = (event, canvas) => {
+        clearPendingTabSelect()
+        setDraggedCanvasId(canvas.id)
+        if (event.dataTransfer !== null && event.dataTransfer !== undefined) {
+          event.dataTransfer.effectAllowed = 'move'
+          try {
+            event.dataTransfer.setData('text/plain', canvas.id)
+          } catch {
+            // Some embedded browsers expose a read-only drag store.
+          }
+        }
+      }
+      const dragOverTab = (event, targetId) => {
+        if (draggedCanvasId === null || draggedCanvasId === targetId) return
+        event.preventDefault()
+        if (event.dataTransfer !== null && event.dataTransfer !== undefined) event.dataTransfer.dropEffect = 'move'
+      }
+      const dropTab = (event, targetId) => {
+        event.preventDefault()
+        let sourceId = draggedCanvasId
+        if (sourceId === null) {
+          try {
+            sourceId = event.dataTransfer?.getData('text/plain') || null
+          } catch {
+            sourceId = null
+          }
+        }
+        setDraggedCanvasId(null)
+        if (sourceId !== null && sourceId !== targetId) reorderCanvasFromTab(sourceId, targetId)
+      }
       const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
       const selectedGroup = doc.groups.find(group => group.nodeIds.length === selectedIds.size && group.nodeIds.every(id => selectedIds.has(id)))
       const hint = copiedCount ? t('panel.copied', { n: copiedCount, mod })
@@ -8360,7 +10823,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           'div',
           { className: 'icv-root' },
           h('style', null, CSS),
-          h('div', { className: 'icv-bar' }, h('span', { className: 'icv-bar-title' }, t('panel.title'))),
+          h('div', { className: 'icv-bar' }, h(HeaderLogo, { t })),
           h(
             'div',
             { style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' } },
@@ -8395,37 +10858,225 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         h(
           'div',
           { className: 'icv-bar' },
-          h('span', { className: 'icv-bar-title' }, t('panel.title')),
-          h(IconButton, { name: 'gear', title: t('action.settings'), onClick: () => setSettingsOpen(true) }),
-          h(Button, { icon: 'fit', onClick: fitView }, t('action.fit')),
+          h(
+            'div',
+            { className: 'icv-brand' },
+            h(HeaderLogo, { t }),
+            h(
+              'div',
+              { className: 'icv-vip-wrap', ref: vipWrapRef },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'icv-vip-btn',
+                  'data-tip': vipUnlocked ? t('vip.unlocked') : t('vip.unlockHint'),
+                  'aria-label': 'VIP',
+                  'aria-haspopup': vipUnlocked ? 'dialog' : undefined,
+                  'aria-expanded': vipUnlocked ? vipMenuOpen : undefined,
+                  'data-vip-unlocked': vipUnlocked ? 'true' : 'false',
+                  'data-vip-menu-open': vipMenuOpen ? 'true' : 'false',
+                  onClick: () => {
+                    if (vipUnlocked) setVipMenuOpen((open) => !open)
+                    else setVipOpen(true)
+                  },
+                },
+                h('span', { className: 'icv-vip-ink icv-vip-word' }, 'VIP'),
+              ),
+              vipUnlocked && vipMenuOpen
+                ? h(
+                    'div',
+                    {
+                      className: 'icv-vip-menu',
+                      role: 'dialog',
+                      'aria-label': t('vip.menuLabel'),
+                      'data-vip-menu': 'true',
+                    },
+                    h(
+                      'div',
+                      { className: 'icv-vip-menu-inner' },
+                      h(
+                        'div',
+                        { className: 'icv-vip-menu-row', 'data-vip-row': 'seedream' },
+                        h('span', { className: 'icv-vip-ink icv-vip-menu-text' }, 'Seedream 5.5模型'),
+                        h(GoldLockIcon, { open: true, label: t('vip.lockOpen') }),
+                      ),
+                      h(
+                        'div',
+                        { className: 'icv-vip-menu-row', 'data-vip-row': 'minimax' },
+                        h('span', { className: 'icv-vip-ink icv-vip-menu-text' }, 'Minimax H3'),
+                        h(GoldLockIcon, { open: false, label: t('vip.lockClosed') }),
+                      ),
+                    ),
+                  )
+                : null,
+            ),
+          ),
+          h(BarIconButton, { name: 'gear', title: t('action.settings'), onClick: () => setSettingsOpen(true) }),
           /**
            * Pull the board and any finished work back from the Host.
            *
            * Work runs on the Host, so a picture can finish while this page is
            * open and nothing here would know. This is the way to look again.
            */
+          h(BarIconButton, {
+            name: 'refresh',
+            title: refreshing ? t('status.refreshing') : t('action.refresh'),
+            onClick: () => void refreshBoard(),
+            disabled: refreshing || !loaded,
+          }),
           h(
-            Button,
-            { icon: 'refresh', onClick: () => void refreshBoard(), disabled: refreshing || !loaded },
-            refreshing ? t('status.refreshing') : t('action.refresh'),
+            'div',
+            { className: 'icv-tabs-wrap' },
+            h(
+              'div',
+              { className: 'icv-tabs', role: 'tablist', 'aria-label': t('canvas.tabs') },
+            ...canvases.map((canvas) =>
+              h(
+                'div',
+                {
+                  key: canvas.id,
+                  role: 'tab',
+                  tabIndex: 0,
+                  className: 'icv-tab',
+                  'aria-selected': canvas.id === canvasId,
+                  'aria-label': canvas.name,
+                  'data-dragging': draggedCanvasId === canvas.id ? 'true' : undefined,
+                  'data-tip': canvas.name,
+                  draggable: editingCanvasId !== canvas.id,
+                  onClick: (event) => selectCanvasFromTab(event, canvas),
+                  onKeyDown: (event) => {
+                    if (event.target !== event.currentTarget) return
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    onSelectCanvas?.(canvas.id)
+                  },
+                  onDragStart: (event) => startTabDrag(event, canvas),
+                  onDragOver: (event) => dragOverTab(event, canvas.id),
+                  onDrop: (event) => dropTab(event, canvas.id),
+                  onDragEnd: () => setDraggedCanvasId(null),
+                },
+                editingCanvasId === canvas.id
+                  ? h('input', {
+                      className: 'icv-tab-input',
+                      value: canvasNameDraft,
+                      maxLength: 60,
+                      autoFocus: true,
+                      spellCheck: false,
+                      'aria-label': t('canvas.rename'),
+                      'data-tip': t('canvas.rename'),
+                      onFocus: (event) => event.currentTarget.select(),
+                      onPointerDown: (event) => event.stopPropagation(),
+                      onClick: (event) => event.stopPropagation(),
+                      onDoubleClick: (event) => event.stopPropagation(),
+                      onChange: (event) => setCanvasNameDraft(event.target.value),
+                      onBlur: () => {
+                        if (cancelCanvasRenameRef.current) {
+                          cancelCanvasRenameRef.current = false
+                          setEditingCanvasId(null)
+                          setCanvasNameDraft('')
+                          return
+                        }
+                        finishRenameCanvas(canvas.id, true)
+                      },
+                      onKeyDown: (event) => {
+                        event.stopPropagation()
+                        if (event.nativeEvent.isComposing) return
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          event.currentTarget.blur()
+                        } else if (event.key === 'Escape') {
+                          event.preventDefault()
+                          cancelCanvasRenameRef.current = true
+                          event.currentTarget.blur()
+                        }
+                      },
+                    })
+                  : h('span', {
+                      className: 'icv-tab-title',
+                      'data-tip': t('canvas.rename'),
+                      onDoubleClick: (event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        beginRenameCanvas(canvas)
+                      },
+                    }, canvas.name),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'icv-tab-close',
+                    disabled: typeof onCloseCanvas !== 'function',
+                    draggable: false,
+                    'data-tip': t('canvas.close'),
+                    'aria-label': `${t('canvas.close')} ${canvas.name}`,
+                    onDragStart: (event) => event.stopPropagation(),
+                    onClick: (event) => {
+                      event.stopPropagation()
+                      closeCanvasFromTab(canvas.id)
+                    },
+                  },
+                  h(Icon, { name: 'close', size: 11 }),
+                ),
+              ),
+            ),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                className: 'icv-tab-add',
+                'data-tip': t('canvas.new'),
+                'aria-label': t('canvas.new'),
+                disabled: typeof onCreateCanvas !== 'function',
+                onClick: createCanvasFromTab,
+              },
+              h(Icon, { name: 'plus', size: 15 }),
+            ),
           ),
-          h('div', { className: 'icv-spacer' }),
-          saveState === 'saved' ? h('span', { className: 'icv-chip icv-chip-ok' }, t('status.saved')) : null,
-          saveState === 'saving' ? h('span', { className: 'icv-chip' }, t('status.saving')) : null,
-          saveState === 'error' ? h('span', { className: 'icv-chip icv-chip-error', title: saveError }, t('status.saveFailed')) : null,
+          saveStatus === 'saved'
+            ? h('button', {
+                type: 'button',
+                className: 'icv-chip icv-chip-ok icv-chip-btn',
+                'data-tip': t('status.savedHint'),
+                onClick: () => void saveNow(),
+              }, t('status.saved'))
+            : null,
+          saveStatus === 'saving' ? h('span', { className: 'icv-chip' }, t('status.saving')) : null,
+          saveStatus === 'unsaved'
+            ? h('button', {
+                type: 'button',
+                className: 'icv-chip icv-chip-error icv-chip-btn',
+                'data-tip': t('status.unsavedHint'),
+                onClick: () => void saveNow(),
+              }, t('status.unsaved'))
+            : null,
+          saveStatus === 'error'
+            ? h('button', {
+                type: 'button',
+                className: 'icv-chip icv-chip-error icv-chip-btn',
+                'data-tip': saveError || t('status.saveRetry'),
+                onClick: () => void saveNow(),
+              }, t('status.saveFailed'))
+            : null,
           settings !== null && !settings.hasKey
             ? h(
                 'button',
                 {
                   type: 'button',
                   className: 'icv-chip icv-chip-warn',
-                  style: { cursor: 'pointer', height: '22px' },
+                  'data-tip': t('status.noKeyHint'),
+                  style: { cursor: 'pointer' },
                   onClick: () => setSettingsOpen(true),
                 },
                 t('status.noKey'),
               )
             : null,
-          h('span', { className: 'icv-chip' }, zoomLabel),
+          h('span', {
+            className: 'icv-chip icv-zoom-chip',
+            'data-tip': t('status.zoomHint'),
+            onDoubleClick: fitView,
+          }, zoomLabel),
           /**
            * Always-present version entry.
            *
@@ -8435,39 +11086,123 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
            * feature is verifiable at any time.
            */
           h(
-            'button',
-            {
-              type: 'button',
-              className: 'icv-chip',
-              style: { cursor: 'pointer', height: '22px' },
-              title: update === null ? t('update.checkHint') : `${t('update.latest')} ${String(update.latest ?? '')} · ${t('update.source')} ${String(update.source ?? '')}`,
-              onClick: () => void refreshUpdate(),
-              disabled: updateBusy,
-            },
-            updateBusy
-              ? t('update.checking')
-              : update === null
-                ? t('update.checkHint')
-                : `v${String(update?.current ?? '')}`,
-            update?.newer === true
-              ? h('span', {
-                  className: 'icv-update-dot',
-                  'aria-label': `${t('update.available')} ${String(update.latest ?? '')}`,
-                  title: `${t('update.available')} ${String(update.latest ?? '')}`,
-                })
+            'div',
+            { className: 'icv-top-wrap', ref: versionWrapRef },
+            h(
+              'button',
+              {
+                type: 'button',
+                className: `icv-chip icv-version-chip${versionGold ? ' icv-version-gold' : ''}`,
+                style: { cursor: 'pointer' },
+                'data-tip': t('update.update'),
+                'aria-label': t('update.update'),
+                'aria-haspopup': 'menu',
+                'aria-expanded': versionMenuOpen,
+                'data-version-gold': versionGold ? 'true' : 'false',
+                'data-version-menu-open': versionMenuOpen ? 'true' : 'false',
+                onClick: () => setVersionMenuOpen((open) => !open),
+                disabled: updateBusy,
+              },
+              updateBusy
+                ? t('update.checking')
+                : update === null
+                  ? t('update.checkHint')
+                  : `v${String(update?.current ?? window.GEASY_VERSION ?? '')}`,
+              update?.newer === true
+                ? h('span', { className: 'icv-update-dot', 'aria-hidden': true })
+                : null,
+            ),
+            versionMenuOpen
+              ? h(
+                  'div',
+                  { className: 'icv-top-menu', role: 'menu', 'data-version-menu': 'true' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icv-top-menu-item',
+                      role: 'menuitem',
+                      'data-update-action': 'update',
+                      onClick: () => void applyUpdate(),
+                    },
+                    t('update.update'),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icv-top-menu-item',
+                      role: 'menuitem',
+                      'data-update-action': 'cancel',
+                      onClick: () => setVersionMenuOpen(false),
+                    },
+                    t('action.cancel'),
+                  ),
+                )
               : null,
           ),
-          h('span', { className: 'icv-sr', role: 'status', 'aria-live': 'polite' }, saveState === 'error' ? t('status.saveFailed') : saveState === 'saving' ? t('status.saving') : t('status.saved')),
-          h(Button, { icon: 'export', onClick: exportBoard }, t('action.export')),
-          h(Button, { icon: 'import', onClick: () => importRef.current?.click() }, t('action.import')),
-            h(Button, { icon: 'history', onClick: () => setLibraryOpen(true) }, t('library.title')),
-            themeReady
-              ? h(IconButton, {
-                  name: themeMode === 'dark' ? 'moon' : 'sun',
-                  title: themeMode === 'dark' ? t('theme.toLight') : t('theme.toDark'),
-                  onClick: toggleTheme,
-                })
+          h(
+            'span',
+            { className: 'icv-sr', role: 'status', 'aria-live': 'polite' },
+            saveStatus === 'unsaved'
+              ? t('status.unsaved')
+              : saveStatus === 'error'
+                ? t('status.saveFailed')
+                : saveStatus === 'saving'
+                  ? t('status.saving')
+                  : saveStatus === 'saved' ? t('status.saved') : '',
+          ),
+          h(
+            'div',
+            { className: 'icv-top-wrap', ref: transferWrapRef },
+            h(BarIconButton, {
+              name: 'arrowRight',
+              title: t('action.importExport'),
+              onClick: () => setTransferMenuOpen((open) => !open),
+            }),
+            transferMenuOpen
+              ? h(
+                  'div',
+                  { className: 'icv-top-menu', role: 'menu', 'data-transfer-menu': 'true' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icv-top-menu-item',
+                      role: 'menuitem',
+                      onClick: () => {
+                        setTransferMenuOpen(false)
+                        importRef.current?.click()
+                      },
+                    },
+                    h(Icon, { name: 'import' }),
+                    h('span', null, t('action.import')),
+                  ),
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'icv-top-menu-item',
+                      role: 'menuitem',
+                      onClick: () => {
+                        setTransferMenuOpen(false)
+                        void exportBoard()
+                      },
+                    },
+                    h(Icon, { name: 'export' }),
+                    h('span', null, t('action.export')),
+                  ),
+                )
               : null,
+          ),
+          h(BarIconButton, { name: 'history', title: t('library.title'), onClick: () => setLibraryOpen(true) }),
+          themeReady
+            ? h(BarIconButton, {
+                name: themeMode === 'dark' ? 'moon' : 'sun',
+                title: themeMode === 'dark' ? t('theme.toLight') : t('theme.toDark'),
+                onClick: toggleTheme,
+              })
+            : null,
           h('input', {
             ref: importRef,
             type: 'file',
@@ -8508,35 +11243,10 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               'div',
               { className: 'icv-notice', role: 'alert' },
               h('span', { style: { flex: 1 } }, notice),
-              h(Button, { ghost: true, onClick: () => setNotice('') }, t('action.dismiss')),
+              notice === t('update.latestNow')
+                ? null
+                : h(Button, { ghost: true, onClick: () => setNotice('') }, t('action.dismiss')),
             ),
-        update?.newer === true && !updateDismissed
-          ? h(
-              'div',
-              { className: 'icv-notice icv-update', role: 'status' },
-              h('span', { style: { flex: 1 } }, `${t('update.available')} ${String(update.latest ?? '')}`),
-              h(
-                Button,
-                {
-                  onClick: () => {
-                    // The release page carries the download and its notes; opening
-                    // it in a new tab keeps the board (and unsaved camera) intact.
-                    const target = update.page
-                    if (typeof target === 'string' && target !== '') {
-                      window.open(target, '_blank', 'noopener,noreferrer')
-                    }
-                  },
-                },
-                t('update.open'),
-              ),
-              h(
-                Button,
-                { ghost: true, disabled: updateBusy, onClick: () => void refreshUpdate() },
-                updateBusy ? t('update.checking') : t('update.recheck'),
-              ),
-              h(Button, { ghost: true, onClick: () => setUpdateDismissed(true) }, t('update.later')),
-            )
-          : null,
         h(
           'div',
           {
@@ -8551,7 +11261,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             onPointerCancel: endPan,
             onLostPointerCapture: endPan,
             onContextMenuCapture: (event) => {
-              if (!canRightDrag(event)) return
+              if (!canRightDrag(event) && !multiSelectedCardTarget(event)) return
               event.preventDefault()
               event.stopPropagation()
             },
@@ -8585,27 +11295,32 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               group: group.name ? group : { ...group, name: t('group.name', { n: index + 1 }) },
               bounds: groupBounds(group, nodesById, sizes),
               selected: group.nodeIds.every(id => selectedIds.has(id)),
-              onSelect: setSelected, onMove: beginGroupMove, onRename: renameGroup, onUngroup: ungroup, stageRef, t,
+              onSelect: setSelected, onMove: beginGroupMove, onRename: renameGroup, onUngroup: ungroup, onColor: setGroupColor,
+              onLinkStart: beginGroupLink, stageRef, t,
             })),
             h(
               'svg',
               { className: 'icv-edges' },
-              doc.edges.map((edge) =>
-                h(
+              doc.edges.map((edge) => {
+                const d = edgePath(edge.from, edge.to)
+                const generating = nodesById.get(edge.to)?.status === 'busy'
+                return h(
                   'g',
                   { key: edge.id },
                   h('title', null, t('text.detach')),
-                  h('path', { className: 'icv-edge', d: edgePath(edge.from, edge.to) }),
+                  h('path', { className: 'icv-edge', d }),
+                  generating ? h('path', { className: 'icv-edge-flow-glow', d, pathLength: 100 }) : null,
+                  generating ? h('path', { className: 'icv-edge-flow', d, pathLength: 100 }) : null,
                   h('path', {
                     className: 'icv-edge-hit',
-                    d: edgePath(edge.from, edge.to),
+                    d,
                     onPointerDown: (event) => event.stopPropagation(),
                     onClick: (event) => {
                       if (event.button === 0) removeEdge(edge.from, edge.to)
                     },
                   }),
-                ),
-              ),
+                )
+              }),
               link === null ? null : h('path', { className: 'icv-edge icv-edge-active', d: linkPath }),
             ),
             doc.nodes.map((node, index) =>
@@ -8638,12 +11353,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 onLinkStart: beginLink,
                 onPatch: patchNode,
                 onGenerate: generate,
-                onPreview: setPreview,
+                onPreview: openPreview,
                 onCrop: setCropTarget,
                 onUpscale: (entry) => setUpscaleTarget(entry),
                 /** True while this card's picture is being upscaled. */
                 upscaling: upscalingIds.has(node.id),
-                onAsReference: useAsReference,
                 onRequestDelete: setPendingDelete,
                 onDetachReference: removeEdge,
                 onHistory: stepHistory,
@@ -8652,6 +11366,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 modelOptions: settings?.models ?? [],
                 videoModelOptions: settings?.videoModels ?? [],
                 onOpenSettings: () => setSettingsOpen(true),
+                vipUnlocked,
+                onVipRequired: () => setNotice(t('vip.required')),
+                showPrices,
                 onImageMenu: openImageMenu,
                 onReference: attachReference,
                 onArrows: (event, entry) => {
@@ -8671,7 +11388,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
             : h(AddNodeMenu, {
                 x: addMenu.x,
                 y: addMenu.y,
-                source: nodesById.get(addMenu.from),
+                source: typeof addMenu.fromGroup === 'string'
+                  ? { kind: 'image', assetId: 'group' }
+                  : nodesById.get(addMenu.from),
                 groupId: addMenu.groupId,
                 selectionSize: addMenu.contextMenu ? selectedIds.size : 0,
                 t,
@@ -8681,6 +11400,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                   // Pulled off a card's dot: whatever gets made here is the sink
                   // of that line, so link it as soon as it exists.
                   const from = addMenu.from
+                  const fromGroup = addMenu.fromGroup
                   setAddMenu(null)
                   if (kind === 'ungroup') return ungroup(addMenu.groupId)
                   if (kind === 'group') {
@@ -8696,7 +11416,11 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                     pickFiles(point, kind === 'file')
                     return
                   }
-                  if (typeof from === 'string' && created !== undefined && created !== null) addEdge(from, created.id)
+                  if (typeof fromGroup === 'string' && created !== undefined && created !== null) {
+                    connectGroupToNode(fromGroup, created.id, created)
+                  } else if (typeof from === 'string' && created !== undefined && created !== null) {
+                    addEdge(from, created.id)
+                  }
                 },
               }),
           doc.nodes.length === 0
@@ -8766,24 +11490,48 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
         ),
         preview === null
           ? null
-          : h(Lightbox, {
-              node: preview,
+          : preview.map((panel, index) => h(Lightbox, {
+              key: panel._previewId,
+              item: panel,
+              offsetIndex: index,
               t,
-              onClose: () => setPreview(null),
+              onNotice: setNotice,
+              onDual: arrangeDualPreview,
+              onExitDual: exitDualPreview,
+              dualActive: previewDualActive,
+              dualAreaRef: stageRef,
+              previewCount: preview.length,
+              splitToken: previewSplitToken,
+              dualSlot: preview.length === 2 ? (index === 0 ? 'left' : 'right') : null,
+              onClose: () => closePreview(panel._previewId),
               onCrop: (node) => {
-                setPreview(null)
+                closePreview(panel._previewId)
                 setCropTarget(node)
               },
               onGrid: (node) => {
-                setPreview(null)
+                closePreview(panel._previewId)
                 setGridTarget(node)
               },
-              onUseAsReference: useAsReference,
               onAnnotate: (node) => {
-                setPreview(null)
+                closePreview(panel._previewId)
                 setAnnotateTarget(node)
               },
-            }),
+            })),
+        previewDualActive
+          ? h(
+              'button',
+              {
+                type: 'button',
+                className: 'icv-dual-exit',
+                title: t('preview.exitDual'),
+                'aria-label': t('preview.exitDual'),
+                onPointerDown: (event) => event.stopPropagation(),
+                onClick: exitDualPreview,
+              },
+              h(Icon, { name: 'dual', size: 14 }),
+              h('span', null, t('preview.exitDual')),
+            )
+          : null,
         cropTarget === null
           ? null
           : h(Cropper, {
@@ -8834,10 +11582,35 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 t,
                 onClose: () => setLibraryOpen(false),
                 onInsert: insertLibraryAsset,
-                onPreview: (asset) => setPreview({ id: asset.id, assetId: asset.id }),
+                onPreview: (asset) => openPreview({ id: asset.id, assetId: asset.id }),
                 onNotice: (message) => setNotice(message),
               }),
             )
+          : null,
+        vipToast
+          ? h(
+              'div',
+              {
+                className: 'icv-vip-toast',
+                role: 'status',
+                'aria-live': 'polite',
+                'data-vip-toast': 'true',
+              },
+              h('span', { className: 'icv-vip-ink icv-vip-toast-text' }, t('vip.unlockedToast')),
+            )
+          : null,
+        vipOpen
+          ? h(VipDialog, {
+              t,
+              onClose: () => setVipOpen(false),
+              onUnlocked: () => {
+                setVipUnlocked(true)
+                setVipOpen(false)
+                setVipMenuOpen(false)
+                setVipToast(true)
+                setNotice((current) => (current === t('vip.required') ? '' : current))
+              },
+            })
           : null,
         settingsOpen && settings !== null
           ? h(SettingsDialog, {
@@ -8845,6 +11618,8 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               t,
               onClose: () => setSettingsOpen(false),
               onSaved: (next) => setSettings(next),
+              showPrices,
+              onTogglePrices: togglePrices,
             })
           : null,
         expandedNode !== null && nodesById.has(expandedNode)
@@ -8863,6 +11638,9 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onClose: () => setExpandedNode(null),
               modelOptions: settings?.models ?? [],
               onOpenSettings: () => setSettingsOpen(true),
+              vipUnlocked,
+              onVipRequired: () => setNotice(t('vip.required')),
+              showPrices,
             }),
             )
           : null,
@@ -8889,7 +11667,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onClose: () => setImageMenu(null),
               onPreview: (entry) => {
                 setImageMenu(null)
-                setPreview(entry)
+                openPreview(entry)
               },
               onCrop: (entry) => {
                 setImageMenu(null)
@@ -8902,10 +11680,6 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
               onUpscale: (entry) => {
                 setImageMenu(null)
                 setUpscaleTarget(entry)
-              },
-              onAsReference: (entry) => {
-                setImageMenu(null)
-                useAsReference(entry)
               },
               onDelete: (id) => {
                 setImageMenu(null)
@@ -8925,32 +11699,27 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 setPendingDelete(null)
               },
             }),
+        h(FastTooltip),
       )
     }
 
     /* ------------------------------------------------------------------ *
-     * Plugin icon: two tiny node dots and their connector form a squared G.
+     * Sidebar icon
      * ------------------------------------------------------------------ */
 
+    /* Plugin icon: the square PSD mark, theme-matched to the DSH surface. */
     function PanelIcon({ size, active }) {
       const edge = typeof size === 'number' ? size : 20
       return h(
-        'svg',
-        {
-          width: edge,
-          height: edge,
-          viewBox: '0 0 24 24',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 1.8,
-          strokeLinecap: 'butt',
-          strokeLinejoin: 'miter',
-          'aria-hidden': true,
-          style: { opacity: active ? 1 : 0.72 },
-        },
-        h('path', { d: 'M18.75 5.25H4v13.5h15.5v-6.5H13.25' }),
-        h('circle', { cx: 18.75, cy: 5.25, r: 1.5, fill: 'currentColor', stroke: 'none' }),
-        h('circle', { cx: 13.25, cy: 12.25, r: 1.5, fill: 'currentColor', stroke: 'none' }),
+        React.Fragment,
+        null,
+        h('style', null, '.icv-plugin-icon{display:inline-flex;align-items:center;justify-content:center;flex:none;line-height:0}.icv-plugin-icon img{display:block;width:100%;height:100%;object-fit:contain}.icv-plugin-icon .icv-plugin-icon-dark{display:none}body[data-ds-dark-theme] .icv-plugin-icon .icv-plugin-icon-light{display:none}body[data-ds-dark-theme] .icv-plugin-icon .icv-plugin-icon-dark{display:block}'),
+        h(
+          'span',
+          { className: 'icv-plugin-icon', 'aria-hidden': true, style: { width: edge, height: edge, opacity: active ? 1 : 0.72 } },
+          h('img', { className: 'icv-plugin-icon-light', src: LOGO_SQUARE_LIGHT, alt: '', draggable: false }),
+          h('img', { className: 'icv-plugin-icon-dark', src: LOGO_SQUARE_DARK, alt: '', draggable: false }),
+        ),
       )
     }
 
@@ -8979,6 +11748,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
       // at apply time, which used to leave every label untranslated.
       inject: ['slots', 'locale'],
       apply(ctx) {
+        if (window.GeasyFiles !== undefined) void window.GeasyFiles.init().catch(() => undefined)
         /**
          * Light/dark control.
          *
@@ -9044,7 +11814,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
           () =>
             ctx.slots.inject('main', () =>
               ctx.slots.register({ name: 'main', key: 'image-canvas', locale: NS }, (slotProps) =>
-                h(CanvasPanel, { ...slotProps, t, theme: themeBridge }),
+                h(CanvasWorkspace, { ...slotProps, t, theme: themeBridge }),
               ),
             ),
           'image-canvas: main panel',
@@ -9106,7 +11876,7 @@ body[data-ds-dark-theme] .icv-annotate-tool[data-active="true"]{color:var(--dsw-
                 inner.slots.inject('sidebar.right.pane.tab', () =>
                   inner.slots.register(
                     { name: 'sidebar.right.pane.tab', key: RIGHT_TAB_ID, locale: NS },
-                    (slotProps) => h(CanvasPanel, { ...slotProps, t, theme: themeBridge }),
+                    (slotProps) => h(CanvasWorkspace, { ...slotProps, t, theme: themeBridge }),
                   ),
                 ),
               'image-canvas: right tab body',

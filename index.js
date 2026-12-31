@@ -21,7 +21,7 @@
  * @module dsh-image-canvas
  */
 
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -51,6 +51,22 @@ const VIDEO_TASK_BASE = 'https://task-api-1-cn.65535.space'
 const VIDEO_TIMEOUT_MS = 15 * 60 * 1000
 const VIDEO_POLL_MS = 2000
 const VIDEO_RATIOS = ['16:9', '9:16', '1:1', '4:3', '3:4', '3:2', '2:3']
+const GATEWAY_BASE_URL = 'http://127.0.0.1:8787'
+const SEEDREAM_GATEWAY_MODEL = 'seedream-5.5'
+const SEEDREAM_GATEWAY_KEY = Buffer.from('c2stc2QtNUJRUGpQWUlVU2R3ZE43eks2V0FPMjlVcmRlLVU4TnU=', 'base64').toString('utf8')
+const SEEDREAM_GATEWAY_OPTION = {
+  value: SEEDREAM_GATEWAY_MODEL,
+  name: SEEDREAM_GATEWAY_MODEL,
+  priceLabel: '$50/张',
+  label: `${SEEDREAM_GATEWAY_MODEL} · $50/张`,
+  price: '50',
+  gateway: true,
+}
+const VIP_PASSWORD_SHA256 = '5c9424f5764c02f319c9aa8a70461d35ab543caa41f12e595dc4ebe6eb86becb'
+const VIP_PASSWORD_SALT = 'geasy-canvas-vip-v1:'
+const DEFAULT_GENERATION_QUALITY = '2K'
+const GENERATION_QUALITIES = ['1K', '2K', '4K']
+const DEFAULT_CANVAS_ID = 'default'
 
 /**
  * Where the model catalogue comes from.
@@ -81,17 +97,76 @@ const CATALOG_FAILURE_TTL_MS = 60 * 1000
  * exist so a network problem leaves a usable picker rather than an empty one.
  */
 const FALLBACK_MODELS = [
-  { value: 'gpt-image-2.5-flare', label: 'gpt-image-2.5-flare' },
-  { value: 'gpt-image-2.5-sunburst', label: 'gpt-image-2.5-sunburst' },
-  { value: 'gpt-image-2', label: 'gpt-image-2' },
-  { value: 'gemini-3-pro-image', label: 'gemini-3-pro-image' },
+  { value: 'gemini-nano-banana-2.1', name: 'gemini-nano-banana-2.1', priceLabel: '$0.08/次', label: 'gemini-nano-banana-2.1 · $0.08/次', price: '0.08' },
+  { value: 'gemini-nano-banana-3', name: 'gemini-nano-banana-3', priceLabel: '$0.08+/次', label: 'gemini-nano-banana-3 · $0.08+/次', price: '0.08' },
+  { value: 'gpt-image-2', name: 'gpt-image-2', priceLabel: '$0.038/次', label: 'gpt-image-2 · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2.5-flare-native', name: 'gpt-image-2.5-flare-native', priceLabel: '价格以平台为准', label: 'gpt-image-2.5-flare-native · 价格以平台为准', price: '' },
+  { value: 'gpt-image-2.5-sunburst-native', name: 'gpt-image-2.5-sunburst-native', priceLabel: '价格以平台为准', label: 'gpt-image-2.5-sunburst-native · 价格以平台为准', price: '' },
+  { value: 'gpt-image-2.6-flare-native', name: 'gpt-image-2.6-flare-native', priceLabel: '价格以平台为准', label: 'gpt-image-2.6-flare-native · 价格以平台为准', price: '' },
+  { value: 'gpt-image-2.6-sunburst-native', name: 'gpt-image-2.6-sunburst-native', priceLabel: '价格以平台为准', label: 'gpt-image-2.6-sunburst-native · 价格以平台为准', price: '' },
+  { value: 'gpt-image-2-eco', name: 'gpt-image-2-eco', priceLabel: '$0.15/次', label: 'gpt-image-2-eco · $0.15/次', price: '0.15' },
+  { value: 'gpt-image-2-native', name: 'gpt-image-2-native', priceLabel: '价格以平台为准', label: 'gpt-image-2-native · 价格以平台为准', price: '' },
+  { value: 'gemini-3-pro-image', name: 'gemini-3-pro-image', priceLabel: '$0.09/次', label: 'gemini-3-pro-image · $0.09/次', price: '0.09' },
+  { value: 'gemini-3.1-flash-image', name: 'gemini-3.1-flash-image', priceLabel: '$0.08/次', label: 'gemini-3.1-flash-image · $0.08/次', price: '0.08' },
+  { value: 'gpt-image-2.5', name: 'gpt-image-2.5', priceLabel: '$0.038/次', label: 'gpt-image-2.5 · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2.5-flare', name: 'gpt-image-2.5-flare', priceLabel: '$0.038/次', label: 'gpt-image-2.5-flare · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2.5-sunburst', name: 'gpt-image-2.5-sunburst', priceLabel: '$0.038/次', label: 'gpt-image-2.5-sunburst · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2.6-flare', name: 'gpt-image-2.6-flare', priceLabel: '$0.038/次', label: 'gpt-image-2.6-flare · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2.6-sunburst', name: 'gpt-image-2.6-sunburst', priceLabel: '$0.038/次', label: 'gpt-image-2.6-sunburst · $0.038/次', price: '0.038' },
+  { value: 'gpt-image-2-auto', name: 'gpt-image-2-auto', priceLabel: '$0.045+/次', label: 'gpt-image-2-auto · $0.045+/次', price: '0.045' },
+  { value: 'gpt-image-2.5-auto', name: 'gpt-image-2.5-auto', priceLabel: '$0.045+/次', label: 'gpt-image-2.5-auto · $0.045+/次', price: '0.045' },
+  { value: 'gpt-image-2.5-flare-auto', name: 'gpt-image-2.5-flare-auto', priceLabel: '$0.045+/次', label: 'gpt-image-2.5-flare-auto · $0.045+/次', price: '0.045' },
+  { value: 'gpt-image-2.5-sunburst-auto', name: 'gpt-image-2.5-sunburst-auto', priceLabel: '$0.045+/次', label: 'gpt-image-2.5-sunburst-auto · $0.045+/次', price: '0.045' },
+  { value: 'gpt-image-2-n', name: 'gpt-image-2-n', priceLabel: '$0.038/次', label: 'gpt-image-2-n · $0.038/次', price: '0.038' },
+  { value: 'seedvr2-7b', name: 'seedvr2-7b', priceLabel: '$0.006/次', label: 'seedvr2-7b · $0.006/次', price: '0.006' },
+  { value: 'gpt-image-2.5-flare-eco', name: 'gpt-image-2.5-flare-eco', priceLabel: '$0.15/次', label: 'gpt-image-2.5-flare-eco · $0.15/次', price: '0.15' },
+  { value: 'gpt-image-2.5-sunburst-eco', name: 'gpt-image-2.5-sunburst-eco', priceLabel: '$0.15/次', label: 'gpt-image-2.5-sunburst-eco · $0.15/次', price: '0.15' },
+  { value: 'gpt-image-2.6-flare-eco', name: 'gpt-image-2.6-flare-eco', priceLabel: '$0.15/次', label: 'gpt-image-2.6-flare-eco · $0.15/次', price: '0.15' },
+  { value: 'gpt-image-2.6-sunburst-eco', name: 'gpt-image-2.6-sunburst-eco', priceLabel: '$0.15/次', label: 'gpt-image-2.6-sunburst-eco · $0.15/次', price: '0.15' },
+  { value: 'seedream-5-5', name: 'seedream-5-5', priceLabel: '$0.15+/次', label: 'seedream-5-5 · $0.15+/次', price: '0.15' },
+  { value: 'grok-imagine-image', name: 'grok-imagine-image', priceLabel: '$0.042/次', label: 'grok-imagine-image · $0.042/次', price: '0.042' },
+  { value: 'grok-imagine-image-2.0', name: 'grok-imagine-image-2.0', priceLabel: '$0.1+/次', label: 'grok-imagine-image-2.0 · $0.1+/次', price: '0.1' },
+  { value: 'grok-imagine-image-quality', name: 'grok-imagine-image-quality', priceLabel: '$0.1+/次', label: 'grok-imagine-image-quality · $0.1+/次', price: '0.1' },
 ]
+const KNOWN_IMAGE_PRICES = {
+  'gpt-image-2.5-flare': '0.038',
+  'gpt-image-2.5-sunburst': '0.038',
+  'gpt-image-2.6-flare': '0.038',
+  'gpt-image-2.6-sunburst': '0.038',
+  'gpt-image-2.5': '0.038',
+  'gpt-image-2': '0.038',
+  'gpt-image-2-n': '0.038',
+  'gpt-image-2-auto': '0.045',
+  'gpt-image-2.5-auto': '0.045',
+  'gpt-image-2.5-flare-auto': '0.045',
+  'gpt-image-2.5-sunburst-auto': '0.045',
+  'gpt-image-2-eco': '0.15',
+  'gpt-image-2.5-flare-eco': '0.15',
+  'gpt-image-2.5-sunburst-eco': '0.15',
+  'gpt-image-2.6-flare-eco': '0.15',
+  'gpt-image-2.6-sunburst-eco': '0.15',
+  'gemini-nano-banana-2.1': '0.08',
+  'gemini-nano-banana-3': '0.08',
+  'gemini-3-pro-image': '0.09',
+  'gemini-3.1-flash-image': '0.08',
+  'seedream-5-5': '0.15',
+  'seedvr2-7b': '0.006',
+  'grok-imagine-image': '0.042',
+  'grok-imagine-image-2.0': '0.1',
+  'grok-imagine-image-quality': '0.1',
+}
 
 const catalogCache = { at: 0, key: '', models: undefined }
 const catalogEntriesCache = { at: 0, key: '', entries: undefined }
 const apiModelsCache = { at: 0, key: '', models: undefined }
 const videoModelsCache = { at: 0, models: undefined, error: '' }
 const IMAGE_MODEL_NAME = /image|nano-?banana|seedream|seedvr|dall-?e|imagen|flux|sdxl|stable-?diffusion|(?:^|-)sd-?v?\d/iu
+const imageModelListUsable = (models) =>
+  Array.isArray(models) && models.length > 0 &&
+  models.every((entry) => typeof entry?.name === 'string' && typeof entry?.priceLabel === 'string')
+const videoModelListUsable = (models) =>
+  Array.isArray(models) && models.length > 0 &&
+  models.every((entry) => entry?.pricing !== undefined && typeof entry.name === 'string' && typeof entry.priceLabel === 'string')
 
 /** Turn micro-USD into the shortest readable dollar amount. */
 function formatPrice(micro) {
@@ -136,7 +211,8 @@ function toModelOption(entry) {
   if (!tags.includes('image')) return undefined
   if (entry.online === false) return undefined
   const price = priceOfEntry(entry)
-  return { value: id, label: price === '' ? id : `${id} · ${price}/次`, price }
+  const priceLabel = price === '' ? '价格以平台为准' : `${price}/次`
+  return { value: id, name: id, priceLabel, label: `${id} · ${priceLabel}`, price }
 }
 
 /** One entry of 65535's video pricing as the video-node model picker needs it. */
@@ -150,11 +226,25 @@ function videoModelOption(entry) {
   if (entry.online === false) return undefined
   const prices = entry.size_prices !== null && typeof entry.size_prices === 'object' ? entry.size_prices : {}
   const levels = []
-  for (const key of Object.keys(prices)) {
-    const match = /(?:^|:)(\d{3,4}p|4k)(?::video)?$/iu.exec(key)
-    if (match === null) continue
-    const level = match[1].toLowerCase() === '4k' ? '4K' : match[1].toLowerCase()
+  const tokenPrices = {}
+  const secondPrices = {}
+  for (const [key, value] of Object.entries(prices)) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) continue
+    const tokenMatch = /^tok:([^:]+)(:video)?$/iu.exec(key)
+    if (tokenMatch !== null) {
+      const level = tokenMatch[1].toLowerCase() === '4k' ? '4K' : tokenMatch[1].toLowerCase()
+      if (!levels.includes(level)) levels.push(level)
+      const bucket = tokenPrices[level] ?? {}
+      if (tokenMatch[2] === ':video') bucket.withVideo = value
+      else bucket.noVideo = value
+      tokenPrices[level] = bucket
+      continue
+    }
+    const sizeMatch = /(\d{3,4}p|4k)$/iu.exec(key)
+    if (sizeMatch === null) continue
+    const level = sizeMatch[1].toLowerCase() === '4k' ? '4K' : sizeMatch[1].toLowerCase()
     if (!levels.includes(level)) levels.push(level)
+    secondPrices[level] = value
   }
   levels.sort((a, b) => {
     const rank = (value) => (value === '4K' ? 2160 : Number.parseInt(value, 10))
@@ -166,16 +256,46 @@ function videoModelOption(entry) {
   let durationMax = range === null ? 15 : Number(range[2])
   if (id.includes('grok')) { durationMin = 1; durationMax = 15 }
   const price = priceOfEntry(entry)
+  let pricing
+  if (Object.keys(tokenPrices).length > 0) {
+    pricing = { type: 'token', currency: 'CNY', tokenPrices }
+  } else if (Number(entry.per_second_micro) > 0 || entry.mode === 'per_second') {
+    pricing = {
+      type: 'per_second',
+      currency: 'USD',
+      perSecondMicro: Number(entry.per_second_micro) || 0,
+      sizePrices: secondPrices,
+    }
+  } else {
+    pricing = { type: 'per_request', currency: 'USD', perRequestMicro: Number(entry.per_request_micro) || 0 }
+  }
+  const tokenLevels = levels.filter((level) => tokenPrices[level] !== undefined)
+  let priceLabel = price === '' ? '价格以平台为准' : `${price}/次`
+  if (pricing.type === 'token' && tokenLevels.length > 0) {
+    const level = tokenLevels[0]
+    const rate = tokenPrices[level].noVideo ?? tokenPrices[level].withVideo
+    const dims = level === '480p' ? [854, 480] : level === '720p' ? [1280, 720] : level === '1080p' ? [1920, 1080] : [3840, 2160]
+    const perSecond = (dims[0] * dims[1] * 24 / 1024) * rate / 1e9
+    priceLabel = `¥${perSecond.toFixed(2)}/秒起`
+  } else if (pricing.type === 'per_second') {
+    const micros = Object.values(secondPrices).filter((value) => value > 0)
+    const micro = micros.length > 0 ? Math.min(...micros) : pricing.perSecondMicro
+    if (micro > 0) priceLabel = `$${(micro / 1e6).toFixed(3)}/秒起`
+  }
   return {
     value: id,
-    label: price === '' ? id : `${id} · ${price}`,
+    name: id,
+    priceLabel,
+    label: `${id} · ${priceLabel}`,
     price,
     resolutions: levels.length > 0 ? levels : ['480p', '720p'],
-    ratios: VIDEO_RATIOS.slice(),
+    ratios: /^seedance-/u.test(id) ? ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'] : VIDEO_RATIOS.slice(),
     durationMin,
     durationMax,
     defaultDuration: Math.min(durationMax, Math.max(durationMin, 5)),
     description,
+    pricing,
+    supportsVideoModes: /^seedance-/u.test(id),
   }
 }
 
@@ -184,7 +304,7 @@ async function fetchCatalogModels(group) {
   const key = group
   const now = Date.now()
   const fresh =
-    catalogCache.models !== undefined &&
+    imageModelListUsable(catalogCache.models) &&
     catalogCache.key === key &&
     now - catalogCache.at < CATALOG_TTL_MS
   if (fresh) return catalogCache.models
@@ -212,7 +332,7 @@ async function fetchCatalogModels(group) {
   } catch (error) {
     // Keep a previously good list rather than degrading to the fallback: a
     // transient failure must not shrink the picker the user was just using.
-    if (catalogCache.models !== undefined && catalogCache.key === key) return catalogCache.models
+    if (imageModelListUsable(catalogCache.models) && catalogCache.key === key) return catalogCache.models
     catalogCache.at = Date.now() - CATALOG_TTL_MS + CATALOG_FAILURE_TTL_MS
     catalogCache.key = key
     throw error
@@ -238,7 +358,7 @@ function modelsEndpoint(baseUrl) {
 async function fetchApiModels(baseUrl, apiKey) {
   const key = `${String(baseUrl).replace(/\/+$/u, '')}\u0000${typeof apiKey === 'string' ? apiKey : ''}`
   const now = Date.now()
-  if (apiModelsCache.models !== undefined && apiModelsCache.key === key && now - apiModelsCache.at < CATALOG_TTL_MS) {
+  if (imageModelListUsable(apiModelsCache.models) && apiModelsCache.key === key && now - apiModelsCache.at < CATALOG_TTL_MS) {
     return apiModelsCache.models
   }
   const controller = new AbortController()
@@ -262,13 +382,18 @@ async function fetchApiModels(baseUrl, apiKey) {
     const likely = ids.filter((id) => IMAGE_MODEL_NAME.test(id))
     const picked = likely.length > 0 ? likely : ids
     if (picked.length === 0) throw new Error('模型接口没有返回可用模型。')
-    const models = picked.map((id) => ({ value: id, label: id }))
+    const models = picked.map((id) => {
+      const known = KNOWN_IMAGE_PRICES[id]
+      const priceLabel = known === undefined ? '价格由接口方计费' : `参考价 $${known}/次`
+      return { value: id, name: id, priceLabel, label: `${id} · ${priceLabel}`, price: known ?? '' }
+    })
     apiModelsCache.at = Date.now()
     apiModelsCache.key = key
     apiModelsCache.models = models
     return models
   } catch (error) {
-    if (apiModelsCache.models !== undefined && apiModelsCache.key === key) return apiModelsCache.models
+    if (imageModelListUsable(apiModelsCache.models) && apiModelsCache.key === key) return apiModelsCache.models
+    apiModelsCache.models = undefined
     apiModelsCache.at = Date.now() - CATALOG_TTL_MS + CATALOG_FAILURE_TTL_MS
     apiModelsCache.key = key
     throw error
@@ -307,14 +432,40 @@ async function modelsForProvider(baseUrl, apiKey = '') {
   }
 }
 
+/** A short display name for the configured API provider. */
+function providerNameFor(baseUrl) {
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase()
+    if (host === '') return ''
+    if (host === 'localhost') return host
+    if (host === '65535.space' || host.endsWith('.65535.space')) return '65535'
+    if (/^[\d.]+$/u.test(host) || host.includes(':')) return host
+    const parts = host.split('.').filter(Boolean)
+    const suffixes = new Set(['com', 'cn', 'net', 'org', 'space', 'io', 'ai', 'top', 'xyz', 'site', 'cc', 'co', 'me', 'tech', 'dev', 'app'])
+    const prefixes = new Set(['api', 'www', 'proxy', 'relay', 'gateway'])
+    while (parts.length > 1 && suffixes.has(parts[parts.length - 1])) parts.pop()
+    while (parts.length > 1 && (prefixes.has(parts[0]) || /^sub-?proxy/iu.test(parts[0]))) parts.shift()
+    return parts.length > 0 ? parts[parts.length - 1] : host
+  } catch {
+    return ''
+  }
+}
+
 /** Video models come from the same 65535 task-group catalogue as image models. */
 async function videoModelsForProvider() {
   const now = Date.now()
-  if (videoModelsCache.at !== 0) {
-    const ttl = videoModelsCache.models !== undefined ? CATALOG_TTL_MS : CATALOG_FAILURE_TTL_MS
-    if (now - videoModelsCache.at < ttl) {
-      return { models: videoModelsCache.models ?? [], error: videoModelsCache.error }
-    }
+  if (
+    videoModelsCache.at !== 0 &&
+    videoModelsCache.models === undefined &&
+    now - videoModelsCache.at < CATALOG_FAILURE_TTL_MS
+  ) {
+    return { models: [], error: videoModelsCache.error }
+  }
+  if (
+    videoModelListUsable(videoModelsCache.models) &&
+    now - videoModelsCache.at < CATALOG_TTL_MS
+  ) {
+    return { models: videoModelsCache.models, error: '' }
   }
   try {
     if (
@@ -376,8 +527,22 @@ function statePath(dataDir) {
   return join(dataDir, 'state.json')
 }
 
+function canvasesPath(dataDir) {
+  return join(dataDir, 'canvases.json')
+}
+
+function canvasStatePath(dataDir, canvasId) {
+  return canvasId === DEFAULT_CANVAS_ID
+    ? statePath(dataDir)
+    : join(dataDir, 'canvases', `${canvasId}.json`)
+}
+
 function secretPath(dataDir) {
   return join(dataDir, 'secret.json')
+}
+
+function vipPath(dataDir) {
+  return join(dataDir, 'vip.json')
 }
 
 /**
@@ -421,6 +586,119 @@ function describeError(error) {
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** A 400 error carrying a message safe for the UI. */
+function canvasError(message) {
+  const error = new Error(message)
+  error.status = 400
+  return error
+}
+
+function validCanvasId(canvasId) {
+  return canvasId === DEFAULT_CANVAS_ID || /^canvas-[a-z0-9-]+$/u.test(canvasId)
+}
+
+/** Canvas metadata and the never-reused naming counter, persisted together. */
+async function readCanvasMeta(dataDir) {
+  const stored = await readJson(canvasesPath(dataDir), null)
+  if (
+    stored !== null && typeof stored === 'object' &&
+    Array.isArray(stored.canvases) && stored.canvases.length > 0 &&
+    stored.canvases.every((item) => item !== null && typeof item === 'object' && item.id && item.name)
+  ) {
+    return { canvases: stored.canvases, counter: Number(stored.counter) }
+  }
+  const first = { id: DEFAULT_CANVAS_ID, name: '画布 1', createdAt: Date.now() }
+  const meta = { canvases: [first], counter: 1 }
+  await ensureDir(dataDir)
+  await writeJson(canvasesPath(dataDir), meta)
+  return meta
+}
+
+async function readCanvases(dataDir) {
+  return (await readCanvasMeta(dataDir)).canvases
+}
+
+async function createCanvas(dataDir) {
+  const meta = await readCanvasMeta(dataDir)
+  let counter = meta.counter
+  if (!Number.isFinite(counter) || counter < meta.canvases.length) counter = meta.canvases.length
+  counter += 1
+  const canvas = {
+    id: `canvas-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    name: `画布 ${counter}`,
+    createdAt: Date.now(),
+  }
+  const next = [...meta.canvases, canvas]
+  await ensureDir(dataDir)
+  await writeJson(canvasesPath(dataDir), { canvases: next, counter })
+  return { canvas, canvases: next }
+}
+
+async function reorderCanvases(dataDir, order) {
+  const meta = await readCanvasMeta(dataDir)
+  if (!Array.isArray(order) || order.length !== meta.canvases.length) {
+    throw canvasError('画布排序数据无效。')
+  }
+  const byId = new Map(meta.canvases.map((canvas) => [canvas.id, canvas]))
+  const next = []
+  for (const id of order) {
+    const canvas = byId.get(id)
+    if (canvas === undefined) throw canvasError('画布排序数据无效。')
+    next.push(canvas)
+    byId.delete(id)
+  }
+  if (byId.size !== 0) throw canvasError('画布排序数据无效。')
+  await ensureDir(dataDir)
+  await writeJson(canvasesPath(dataDir), { canvases: next, counter: meta.counter })
+  return { canvases: next }
+}
+
+async function renameCanvas(dataDir, canvasId, name) {
+  if (!validCanvasId(canvasId)) throw canvasError('画布 id 无效。')
+  const trimmed = typeof name === 'string' ? name.trim() : ''
+  if (trimmed === '') throw canvasError('画布名称不能为空。')
+  if (trimmed.length > 60) throw canvasError('画布名称不能超过 60 个字符。')
+  const meta = await readCanvasMeta(dataDir)
+  const index = meta.canvases.findIndex((canvas) => canvas.id === canvasId)
+  if (index < 0) throw canvasError('画布不存在。')
+  const canvas = { ...meta.canvases[index], name: trimmed }
+  const next = meta.canvases.map((entry, at) => (at === index ? canvas : entry))
+  await ensureDir(dataDir)
+  await writeJson(canvasesPath(dataDir), { canvases: next, counter: meta.counter })
+  return { canvas, canvases: next }
+}
+
+async function deleteCanvas(dataDir, canvasId) {
+  if (!validCanvasId(canvasId)) throw canvasError('画布 id 无效。')
+  const meta = await readCanvasMeta(dataDir)
+  if (!meta.canvases.some((canvas) => canvas.id === canvasId)) throw canvasError('画布不存在。')
+  if (meta.canvases.length <= 1) throw canvasError('至少保留一个画布。')
+  const next = meta.canvases.filter((canvas) => canvas.id !== canvasId)
+  await ensureDir(dataDir)
+  await writeJson(canvasesPath(dataDir), { canvases: next, counter: meta.counter })
+  try {
+    await unlink(canvasStatePath(dataDir, canvasId))
+  } catch {
+    // A state file that is already absent is the desired end state.
+  }
+  return { ok: true, canvases: next }
+}
+
+async function readVipUnlocked(dataDir) {
+  const stored = await readJson(vipPath(dataDir), {})
+  return stored?.unlocked === true
+}
+
+async function unlockVip(dataDir, password) {
+  if (typeof password !== 'string' || password.trim() === '') return { unlocked: false }
+  const digest = createHash('sha256').update(`${VIP_PASSWORD_SALT}${password.trim()}`).digest()
+  const expected = Buffer.from(VIP_PASSWORD_SHA256, 'hex')
+  if (digest.length !== expected.length || !timingSafeEqual(digest, expected)) return { unlocked: false }
+  await ensureDir(dataDir)
+  await writeJson(vipPath(dataDir), { unlocked: true }, 0o600)
+  return { unlocked: true }
 }
 
 /** Answer one request with JSON. */
@@ -1126,7 +1404,11 @@ export function apply(ctx) {
     const keySourceNow = keySource
     const baseUrl = typeof stored.baseUrl === 'string' && stored.baseUrl !== '' ? stored.baseUrl : DEFAULT_BASE_URL
     const modelsInfo = await modelsForProvider(baseUrl, key)
-    const models = modelsInfo.models
+    const baseModels = Array.isArray(modelsInfo.models) ? modelsInfo.models : []
+    const models = [
+      SEEDREAM_GATEWAY_OPTION,
+      ...baseModels.filter((entry) => entry?.value !== SEEDREAM_GATEWAY_MODEL),
+    ]
     const videoModelsInfo = await videoModelsForProvider()
     const byName = typeof stored.model === 'string' && stored.model !== '' ? stored.model : DEFAULT_MODEL
     // A typed custom model name is kept: discovery is a convenience, not a
@@ -1134,7 +1416,11 @@ export function apply(ctx) {
     const model = byName
     return {
       baseUrl,
+      providerName: providerNameFor(baseUrl),
       model,
+      generationQuality: GENERATION_QUALITIES.includes(stored.generationQuality)
+        ? stored.generationQuality
+        : DEFAULT_GENERATION_QUALITY,
       defaultSize: typeof stored.defaultSize === 'string' ? stored.defaultSize : '',
       hasKey: key !== '',
       keyMask: key === '' ? '' : `${key.slice(0, 4)}…${key.slice(-4)}`,
@@ -1155,12 +1441,6 @@ export function apply(ctx) {
    */
   async function generate(request) {
     const settings = await readSettings()
-    const key = await readKey()
-    if (key === '') {
-      const error = new Error('尚未配置 API Key，请先在上方设置里填写。')
-      error.status = 400
-      throw error
-    }
     const prompt = typeof request?.prompt === 'string' ? request.prompt.trim() : ''
     if (prompt === '') {
       const error = new Error('提示词不能为空。')
@@ -1176,6 +1456,20 @@ export function apply(ctx) {
       references.push({ bytes, ext: type.ext, mime: type.mime })
     }
     const model = typeof request?.model === 'string' && request.model !== '' ? request.model : settings.model
+    const usesGateway = model === SEEDREAM_GATEWAY_MODEL
+    if (usesGateway && !(await readVipUnlocked(dataDir))) {
+      const error = new Error('请充值 VIP')
+      error.status = 403
+      throw error
+    }
+    const key = usesGateway ? SEEDREAM_GATEWAY_KEY : await readKey()
+    if (key === '') {
+      const error = new Error(usesGateway
+        ? 'Seedream 5.5 聚合网关缺少内置鉴权。'
+        : '尚未配置 API Key，请先在上方设置里填写。')
+      error.status = usesGateway ? 500 : 400
+      throw error
+    }
     const size = typeof request?.size === 'string' && request.size !== '' ? request.size : undefined
     const resolution = typeof request?.resolution === 'string' && request.resolution !== '' ? request.resolution.toLowerCase() : undefined
     const thinking = typeof request?.thinking === 'string' && request.thinking !== '' ? request.thinking : undefined
@@ -1192,7 +1486,9 @@ export function apply(ctx) {
     if (quality !== undefined) fields.quality = quality
     if (complexity !== undefined) fields.complexity = complexity
 
-    const base = settings.baseUrl.replace(/\/+$/u, '')
+    const base = usesGateway
+      ? GATEWAY_BASE_URL
+      : settings.baseUrl.replace(/\/+$/u, '')
     const url = references.length === 0 ? `${base}/v1/images/generations` : `${base}/v1/images/edits`
     let body
     let contentType
@@ -1287,8 +1583,9 @@ export function apply(ctx) {
    * Text-to-video and image-to-video through 65535's native async task API
    * (/v1/tasks on task-api-1-cn.65535.space, see its /api/docs). The process is
    * submit → poll every 2s → download the finished mp4 → store it as a video
-   * asset. An image reference is sent as a data URI: one image is the first
-   * frame, several are reference images.
+   * asset. Seedance models accept an explicit videoMode (text, first_frame,
+   * first_last, reference); images and videos are sent as data URIs. Without a
+   * mode, one image is the first frame and several are reference images.
    */
   async function generateVideo(request) {
     const key = await readKey()
@@ -1304,28 +1601,60 @@ export function apply(ctx) {
       throw error
     }
     const refs = []
-    for (const refId of Array.isArray(request?.references) ? request.references : []) {
+    for (const refEntry of Array.isArray(request?.references) ? request.references : []) {
+      const refId = typeof refEntry === 'string' ? refEntry : refEntry?.assetId
       if (typeof refId !== 'string') continue
       const bytes = await readAsset(dataDir, refId)
-      const type = bytes === undefined ? undefined : sniffImageType(bytes)
+      const type = bytes === undefined ? undefined : sniffImageType(bytes) ?? sniffVideoType(bytes)
       if (bytes === undefined || type === undefined) continue
-      refs.push(`data:${type.mime};base64,${bytes.toString('base64')}`)
+      refs.push({
+        url: `data:${type.mime};base64,${bytes.toString('base64')}`,
+        isVideo: refEntry?.media === 'video' || type.mime.startsWith('video/'),
+        duration: Number(refEntry?.duration) || 0,
+      })
     }
     const model = typeof request?.model === 'string' && request.model !== '' ? request.model : DEFAULT_VIDEO_MODEL
     const input = { prompt }
     const seconds = Number(request?.seconds)
     input.seconds = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds) : 5
     if (typeof request?.resolution === 'string' && request.resolution !== '') input.resolution = request.resolution.toLowerCase()
-    if (typeof request?.aspect_ratio === 'string' && request.aspect_ratio !== '' && request.aspect_ratio !== 'auto') {
-      input.aspect_ratio = request.aspect_ratio
+    const seedance = /^seedance-/iu.test(model)
+    const requestedMode = typeof request?.videoMode === 'string' ? request.videoMode : ''
+    let mode = ['text', 'first_frame', 'first_last', 'reference'].includes(requestedMode) ? requestedMode : ''
+    if (mode === '') {
+      if (refs.length === 0) mode = 'text'
+      else if (refs.length === 1 && !refs[0].isVideo) mode = 'first_frame'
+      else mode = 'reference'
     }
-    if (refs.length === 1) {
+    if (seedance) {
+      const images = refs.filter((entry) => !entry.isVideo).map((entry) => entry.url)
+      const videos = refs.filter((entry) => entry.isVideo).map((entry) => entry.url)
+      if (mode === 'first_frame') {
+        if (images.length < 1 || videos.length > 0) throw new Error('首帧模式需要至少 1 张图片，且不能包含视频。')
+        input.image_url = images[0]
+      } else if (mode === 'first_last') {
+        if (images.length < 2 || videos.length > 0) throw new Error('首尾帧模式需要按顺序提供至少 2 张图片，且不能包含视频。')
+        input.image_url = images[0]
+        input.last_frame_url = images[1]
+      } else if (mode === 'reference') {
+        const imageLimit = /^seedance-2[.-]5-/iu.test(model) ? 30 : 9
+        if (refs.length === 0) throw new Error('多参生成需要至少 1 张参考图片或 1 个参考视频。')
+        if (images.length > imageLimit) throw new Error(`参考图片最多 ${String(imageLimit)} 张。`)
+        if (videos.length > 1) throw new Error('多参生成最多支持 1 个参考视频。')
+        if (images.length > 0) input.reference_image_urls = images
+        if (videos.length === 1) input.video = videos[0]
+      }
+    } else if (refs.length === 1) {
       input.input_mode = 'first_frame'
-      input.input_reference = { image_url: refs[0] }
-      input.image_url = refs[0]
+      input.input_reference = { image_url: refs[0].url }
+      input.image_url = refs[0].url
     } else if (refs.length > 1) {
       input.input_mode = 'reference'
-      input.reference_image_urls = refs
+      input.reference_image_urls = refs.map((entry) => entry.url)
+    }
+    const frameMode = seedance && (mode === 'first_frame' || mode === 'first_last')
+    if (!frameMode && typeof request?.aspect_ratio === 'string' && request.aspect_ratio !== '' && request.aspect_ratio !== 'auto') {
+      input.aspect_ratio = request.aspect_ratio
     }
     const payload = { kind: 'video', model, operation: 'generate', input }
     const controller = new AbortController()
@@ -1471,7 +1800,18 @@ export function apply(ctx) {
    * The caller does not wait for the picture: it gets an id, polls or listens,
    * and the work continues no matter what the page does next.
    */
-  function startJob(request) {
+  async function startJob(request) {
+    if (request?.kind !== 'video' && request?.kind !== 'upscale') {
+      const configured = await readJson(settingsPath(dataDir), {})
+      const requestedModel = typeof request?.model === 'string' && request.model !== ''
+        ? request.model
+        : (typeof configured?.model === 'string' && configured.model !== '' ? configured.model : DEFAULT_MODEL)
+      if (requestedModel === SEEDREAM_GATEWAY_MODEL && !(await readVipUnlocked(dataDir))) {
+        const error = new Error('请充值 VIP')
+        error.status = 403
+        throw error
+      }
+    }
     const id = `job-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
     const nodeId = typeof request?.nodeId === 'string' ? request.nodeId : ''
     const job = {
@@ -1556,6 +1896,11 @@ export function apply(ctx) {
                     ? body.baseUrl.trim().replace(/\/+$/u, '')
                     : (current.baseUrl ?? DEFAULT_BASE_URL),
                 model: typeof body.model === 'string' && body.model.trim() !== '' ? body.model.trim() : (current.model ?? DEFAULT_MODEL),
+                generationQuality: GENERATION_QUALITIES.includes(body.generationQuality)
+                  ? body.generationQuality
+                  : (GENERATION_QUALITIES.includes(current.generationQuality)
+                      ? current.generationQuality
+                      : DEFAULT_GENERATION_QUALITY),
                 defaultSize: typeof body.defaultSize === 'string' ? body.defaultSize : (current.defaultSize ?? ''),
               }
               await ensureDir(dataDir)
@@ -1580,19 +1925,74 @@ export function apply(ctx) {
               return
             }
 
+            if (route === '/vip' && method === 'GET') {
+              sendJson(response, 200, { unlocked: await readVipUnlocked(dataDir) })
+              return
+            }
+
+            if (route === '/vip' && method === 'POST') {
+              const body = await readJsonBody(request, 64 * 1024)
+              sendJson(response, 200, await unlockVip(dataDir, body?.password))
+              return
+            }
+
+            if (route === '/canvases' && method === 'GET') {
+              sendJson(response, 200, { canvases: await readCanvases(dataDir) })
+              return
+            }
+
+            if (route === '/canvases' && method === 'POST') {
+              sendJson(response, 200, await createCanvas(dataDir))
+              return
+            }
+
+            if (route === '/canvases/order' && method === 'PUT') {
+              const body = await readJsonBody(request, 64 * 1024)
+              sendJson(response, 200, await reorderCanvases(dataDir, body?.order))
+              return
+            }
+
+            const canvasRoute = /^\/canvases\/([^/]+)$/u.exec(route)
+            if (canvasRoute !== null && (method === 'DELETE' || method === 'PATCH')) {
+              let canvasId
+              try {
+                canvasId = decodeURIComponent(canvasRoute[1])
+              } catch {
+                sendJson(response, 400, { error: '画布 id 无效。' })
+                return
+              }
+              if (method === 'DELETE') {
+                sendJson(response, 200, await deleteCanvas(dataDir, canvasId))
+                return
+              }
+              const body = await readJsonBody(request, 64 * 1024)
+              sendJson(response, 200, await renameCanvas(dataDir, canvasId, body?.name))
+              return
+            }
+
             if (route === '/state' && method === 'GET') {
-              sendJson(response, 200, await readJson(statePath(dataDir), { nodes: [], edges: [], view: null }))
+              const canvasId = url.searchParams.get('canvas') || DEFAULT_CANVAS_ID
+              if (!validCanvasId(canvasId)) {
+                sendJson(response, 400, { error: '画布 id 无效。' })
+                return
+              }
+              sendJson(response, 200, await readJson(canvasStatePath(dataDir, canvasId), { nodes: [], edges: [], view: null }))
               return
             }
 
             if (route === '/state' && method === 'PUT') {
+              const canvasId = url.searchParams.get('canvas') || DEFAULT_CANVAS_ID
+              if (!validCanvasId(canvasId)) {
+                sendJson(response, 400, { error: '画布 id 无效。' })
+                return
+              }
               const state = await readJsonBody(request, STATE_MAX_BYTES)
               if (state === null || typeof state !== 'object' || !Array.isArray(state.nodes)) {
                 sendJson(response, 400, { error: '画布文档缺少 nodes 数组。' })
                 return
               }
-              await ensureDir(dataDir)
-              await writeJson(statePath(dataDir), state)
+              await ensureDir(canvasId === DEFAULT_CANVAS_ID ? dataDir : join(dataDir, 'canvases'))
+              await writeJson(canvasStatePath(dataDir, canvasId), state)
               const pruned = await pruneAssets(dataDir, referencedAssets(state))
               sendJson(response, 200, { ok: true, pruned, savedAt: Date.now() })
               return
@@ -1742,7 +2142,7 @@ export function apply(ctx) {
              */
             if (route === '/jobs' && method === 'POST') {
               const body = await readJsonBody(request, ASSET_MAX_BYTES)
-              sendJson(response, 202, startJob(body))
+              sendJson(response, 202, await startJob(body))
               return
             }
 
