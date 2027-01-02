@@ -1433,6 +1433,89 @@ export function apply(ctx) {
   }
 
   /**
+   * Query the relay's remaining balance with the stored API key.
+   *
+   * 65535 documents `GET /v1/usage` (Bearer key) on the regular chat hosts;
+   * task-group keys are served by the 65536 task hosts instead, so every known
+   * 65535/65536 host is tried until one answers. The key never leaves the Host.
+   */
+  async function fetchBalance() {
+    const stored = await readJson(settingsPath(dataDir), {})
+    const key = await readKey()
+    const baseUrl = typeof stored.baseUrl === 'string' && stored.baseUrl !== '' ? stored.baseUrl : DEFAULT_BASE_URL
+    const provider = providerNameFor(baseUrl)
+    if (key === '') return { ok: false, provider, balance: null, unit: '', error: '未配置 API Key' }
+    let hostname = ''
+    let origin = ''
+    try {
+      const parsed = new URL(baseUrl)
+      hostname = parsed.hostname.toLowerCase()
+      origin = parsed.origin
+    } catch {
+      return { ok: false, provider, balance: null, unit: '', error: 'API 地址无效' }
+    }
+    const candidates = []
+    const add = (url) => {
+      if (url !== '' && !candidates.includes(url)) candidates.push(url)
+    }
+    add(origin)
+    const isRelay = (host) => host === '65535.space' || host.endsWith('.65535.space') || host === '65536.space' || host.endsWith('.65536.space')
+    if (isRelay(hostname)) {
+      add('https://api.65536.space')
+      add('https://api-cn.65536.space')
+      add('https://task.65536.space')
+      add('https://task-cn.65536.space')
+    }
+    let lastError = ''
+    for (const candidate of candidates) {
+      const controller = new AbortController()
+      const timer = setTimeout(() => controller.abort(), 8000)
+      try {
+        const response = await fetch(`${candidate}/v1/usage`, {
+          signal: controller.signal,
+          headers: { accept: 'application/json', authorization: `Bearer ${key}` },
+        })
+        const text = await response.text()
+        let payload = {}
+        try {
+          payload = text === '' ? {} : JSON.parse(text)
+        } catch {
+          payload = {}
+        }
+        if (response.ok) {
+          const raw = payload.remaining ?? payload.balance ?? payload.account_balance
+          const value = typeof raw === 'number' ? raw : Number(raw)
+          if (Number.isFinite(value)) {
+            return {
+              ok: true,
+              provider,
+              balance: value,
+              unit: typeof payload.unit === 'string' ? payload.unit : 'USD',
+              error: '',
+              updatedAt: Date.now(),
+            }
+          }
+          lastError = '返回中没有余额字段'
+          continue
+        }
+        const message = typeof payload?.error?.message === 'string' ? payload.error.message : ''
+        if (response.status === 401) {
+          lastError = 'API Key 无效或已过期'
+          break
+        }
+        if (response.status === 403) lastError = message || '该 API Key 无权查询余额'
+        else if (response.status === 404) lastError = '该中转站不支持余额查询'
+        else lastError = message || `HTTP ${String(response.status)}`
+      } catch (error) {
+        lastError = error?.name === 'AbortError' ? '余额查询超时' : describeError(error)
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    return { ok: false, provider, balance: null, unit: '', error: lastError || '无法查询余额' }
+  }
+
+  /**
    * Forward one generation request and store every image that comes back.
    *
    * The endpoint follows the OpenAI images API, which is what the configured
@@ -1884,6 +1967,11 @@ export function apply(ctx) {
 
             if (route === '/settings' && method === 'GET') {
               sendJson(response, 200, await readSettings())
+              return
+            }
+
+            if (route === '/balance' && method === 'GET') {
+              sendJson(response, 200, await fetchBalance())
               return
             }
 

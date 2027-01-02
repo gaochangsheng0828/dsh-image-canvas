@@ -172,7 +172,11 @@ right-sidebar panel directly.
   zooms anywhere on the canvas (centred on the pointer), **Show all**
   frames the whole board, and the minimap jumps to a place on the board. A
   focused node moves with the arrow keys (Shift for ten pixels at a time).
-  On a Mac, a two-finger left/right swipe on the trackpad pans the canvas.
+  On a Mac, a two-finger swipe (up/down/left/right) pans the canvas, the
+  picture preview or an active whiteboard; pinch with two fingers, or hold
+  ⌘/Ctrl while scrolling a mouse, zooms. On other systems a touchpad-style
+  small-step or horizontal scroll also pans, while a classic mouse wheel still
+  zooms.
   Panning keeps the selection: moving the view is not a deselect.
 
 ## 2026-12-31 feature update
@@ -202,6 +206,25 @@ right-sidebar panel directly.
   status and version/update menu follow the web edition. An incoming connection
   shows the gold flowing highlight only while its target node is generating.
   The top-bar gear still opens Settings.
+- **Zoom slider and multi-result pager (2027-01-02).** The picture preview zoom
+  control is a thin vertical line with a solid round dot (drag it or use the
+  arrow keys). Image nodes with several generated results show a compact
+  `‹ 2/3 ›` pager in the title bar; previous/next switch results even while the
+  prompt and parameters are collapsed, and no duplicate arrows remain below.
+- **Mac trackpad gestures.** Two-finger swipes in any direction pan the main
+  canvas, the picture preview window and the whiteboard (never zoom); zoom is
+  reserved for pinch or ⌘/Ctrl + mouse wheel. Non-Mac touchpad-style small or
+  horizontal scrolls pan too; a classic mouse wheel still zooms. The bottom
+  hints follow the same wording on Macs.
+- **Balance chip (2027-01-02).** The top bar shows the configured relay
+  name and its remaining balance (for example `65535 · $11.00`) just before
+  the save-status chip. The Host answers `GET /image-canvas/balance` by
+  calling the relay's `GET /v1/usage` with the stored API key; it tries the
+  configured host first and then the known 65535/65536 hosts, so task-group
+  keys are covered too. The key never leaves the Host. Click the chip to
+  refresh; it also refreshes every 60 seconds and after each generation
+  finishes. A failed query shows `余额 —` with the reason in the tooltip;
+  without an API key only the relay name is shown.
 
 ## The provider
 
